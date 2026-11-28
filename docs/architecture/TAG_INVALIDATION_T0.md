@@ -130,7 +130,15 @@ errors). Use opaque identity/token or monotonic incarnation to avoid ABA
 on re-creation. Bound active tickets independently (proposal 1,024 per
 backend); at limit bypass before endpoint execution. Invalidation with
 no active tickets need not create persistent state. Ordinary clear must
-fence active tickets even when no matching stored keys exist.
+fence active tickets even when no matching stored keys exist. Direct backend
+clear (including a broader literal prefix) must also fence affected scope
+tickets; conservatively fencing all active tickets on ambiguous raw clears
+is acceptable, but deletion remains limited to the original clear boundary.
+Raw backend set replacing an indexed key removes its reverse membership;
+tagged lookup must treat missing/mismatched membership as a miss even when
+raw bytes exist. Application-owned raw writes to reserved physical keys are
+unsupported; never allow such writes to be read as valid tagged entries.
+Scope-wide fences must not make unrelated already-indexed values unreadable.
 Tag lookup/writes must not call user callbacks under backend lock.
 
 T2 design investigation: separate versioned metadata root, exact scope
