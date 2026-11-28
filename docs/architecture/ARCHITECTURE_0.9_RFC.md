@@ -1,6 +1,6 @@
 # RFC: 0.9.0 safe key filtering and tag invalidation
 
-**Status: K1 merged (#159), T0 accepted (#161), T1a (#164) and T1b (#165) merged; T2b (#169) merged; V1a (#167) merged, V1b pending; not released.** Baseline: published
+**Status: K1 merged (#159), T0 accepted (#161), T1a (#164) and T1b (#165) merged; T2b (#169) merged; V1a (#167) and V1b (#170, 856443f) merged; 0.9.0 staging prepared, not released.** Baseline: published
 0.8.0 (92380fa915ab16837a12bf9634838aae14c315a4), planning base
 d6d780cb93e6c74912db90274d9a69ddacdb9e73. Refs #95, #49, #97, #53, #100, #111, #112.
 
@@ -50,8 +50,9 @@ OR/live counts and scope-wide stale-write fencing; T1b adds public validation,
 key composition, lifecycle and HTTP integration. T2
 has an [accepted Redis protocol](TAG_INVALIDATION_T2A.md) (#166), with
 private single-attempt transport merged (#168); combined T2b implementation
-merged (#169), with integrated V1b qualification pending, including
-atomic registration, bounded metadata cleanup and unknown commit.
+merged (#169) and integrated V1b qualification merged (#170), including
+atomic registration, bounded metadata cleanup and unknown commit. The manual
+idle-horizon probe remains release evidence, not a PR gate.
 Never use global flush, unbounded hot-path scans or cross-app tag matching.
 
 T1 must cover overwrite, TTL, LRU eviction, clear and reverse-index cleanup
@@ -72,6 +73,8 @@ with candidate options off/on; retain historical C4 baseline. Measure tag
 cardinality, TTL/LRU churn and invalidation scaling; no performance
 certification without #100 controlled hardware and preregistered budgets.
 Keep legacy defaults and PUBLISHED_VERSION unchanged; public API docs must
-continue to describe only published features until publication. Separate K1, T1, T2, V1, staging and promotion reviews.
+continue to describe only published features until publication. V1b merged
+#170 at 856443f; 0.9.0 staging is prepared. Separate K1, T1, T2, V1, staging
+and promotion reviews remain.
 Single-flight, events, stale, #103, HA/TLS/Cluster and new dependencies are
 out of scope. No historical gate authorizes a future publication.

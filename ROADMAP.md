@@ -37,6 +37,19 @@ records: [release notes](docs/releases/RELEASE_NOTES_0.8.0.md),
 `#111`, `#112`, `#45` and `#102` remain open residual scopes; no automatic
 tenant isolation or performance certification is claimed.
 
+## 0.9.0 — release candidate, not published
+
+0.9.0 stages opt-in `exclude_params` key filtering (#49), opt-in app-scoped
+tag invalidation for bounded InMemory and standalone Redis (#97), the
+experimental DynamoDB direct-read TTL correction (#45), and the integrated
+V1b installed qualification. The staging records are [release notes](docs/releases/RELEASE_NOTES_0.9.0.md),
+[candidate checklist](docs/releases/RELEASE_CANDIDATE_0.9.0.md) and
+[staging status](docs/releases/RELEASE_STATUS_0.9.0.md). Published 0.8.0
+remains the current release and its artifacts remain immutable. Publication
+is pending final source freeze, Phase B, a fresh security delta, exact-artifact
+review and separate registry authorization. Redis tags remain unpublished.
+`#49`, `#97`, `#53`, `#100`, `#102`, `#111` and `#112` remain open residual scopes.
+
 ## 0.7.2 — Python 3.14 compatibility published 2026-11-25
 
 0.7.2 is a compatibility patch with no runtime, import or public API changes.
@@ -78,10 +91,11 @@ published as 0.9.0. [T0 tags contract](docs/architecture/TAG_INVALIDATION_T0.md)
 merged in [#161](https://github.com/agustin18/fastapi-cache/pull/161).
 T1a private InMemory primitives (#164) and T1b public integration (#165)
 are merged in development. [T2a Redis protocol](docs/architecture/TAG_INVALIDATION_T2A.md) accepted in
-#166 and V1a local installed evidence merged in #167. The single-attempt transport (#168) and combined T2b Lua storage/indexes
-and decorator/handle integration (#169, c099d9d) are merged. Next:
-[V1b integrated qualification](docs/architecture/TAG_INVALIDATION_V1B.md),
-then separate staging and release review. Redis tags remain unpublished. Keep #49/#97 open through publication.
+#166 and V1a local installed evidence merged in #167. The single-attempt transport (#168), combined T2b Lua storage/indexes
+and decorator/handle integration (#169, c099d9d), and [V1b integrated qualification](docs/architecture/TAG_INVALIDATION_V1B.md)
+(#170, 856443f) are merged. The 0.9.0 staging records are prepared; final
+source freeze, Phase B, security delta and separate release authorization
+remain pending. Redis tags remain unpublished. Keep #49/#97 open through publication.
 Experimental DynamoDB TTL correction [#162](https://github.com/agustin18/fastapi-cache/pull/162)
 is merged in development; #45 remains open for lifecycle, unsupported clear
 and real-service evidence. No capability promotion.
@@ -124,7 +138,7 @@ The following other tracks remain candidates, not delivery promises:
 |---|---|---|
 | **0.7.2 (published)** | #51 standard CPython 3.14 compatibility only | Completed qualification and exact-artifact gates; unchanged existing APIs, key/ETag/serialization behavior and legacy support |
 | **0.8.0 (published)** | #99 app-scoped lifecycle/config with #111 backend and #112 error/serialization contracts | Backward-compatible opt-in, explicit ownership and cancellation; no promised automatic tenant isolation |
-| **0.9.0** | #97 tags and #49 safe parameter filtering | Explicit opt-in, tenant-safe keys, TTL index/race tests and independently reviewed invalidation scope |
+| **0.9.0 (candidate, unpublished)** | #97 tags and #49 safe parameter filtering | Explicit opt-in, tenant-safe keys, TTL index/race tests and independently reviewed invalidation scope |
 | **Later, if justified** | #98 bounded stale | Separate threat model, expiry, failure and cancellation contract; no stale-safety promise |
 | **1.0.0** | Public API and maintenance-contract maturity | Support duration decision separate; do not promise 24 months without sustainable maintenance |
 
@@ -351,8 +365,8 @@ Python-conditional Redis client range; unshipped source and Redis
 1. Reconcile published 0.8.0 documentation and review the [0.9 design RFC](docs/architecture/ARCHITECTURE_0.9_RFC.md).
 2. K1: opt-in argument filtering (#49), with compatibility and privacy review.
 3. T1: app-scoped InMemory tag invalidation (#97); T2: standalone Redis, separately reviewed.
-4. V1: installed integration, concurrency, privacy, rollback and descriptive benchmarks against pinned published 0.8.0.
-5. Stage and promote only after all applicable gates pass. Preserve exact-artifact Phase B, fresh security delta and separate registry authorizations.
+4. V1: installed integration, concurrency, privacy, rollback and descriptive benchmarks against pinned published 0.8.0; V1b merged in #170.
+5. Stage 0.9.0 now; promote only after all applicable gates pass. Preserve exact-artifact Phase B, fresh security delta and separate registry authorizations.
 
 Handle any proven package-owned #53 privacy defect immediately, regardless
 of this ordering. Investigate #45/#55 in standalone maintenance PRs when

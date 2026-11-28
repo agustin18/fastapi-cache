@@ -2,7 +2,8 @@
 
 Refs #97, #95, #53, #100, #111, #112, #102. T2a accepted #166,
 transport #168 merged at 383d081; Lua, backend, app and HTTP integration
-merged #169 at c099d9d. Not released or release signoff.
+merged #169 at c099d9d; V1b merged #170 at 856443f. 0.9.0 staging is prepared;
+not released or release signoff.
 
 Explicit RedisBackend(redis, enable_tags=True) uses the qualified private
 transport; redis-py 5.2.1, Redis 7.4 standalone primary, RESP2 binary TCP,
@@ -43,10 +44,10 @@ partial family, dirty injection, incarnation loss, ticket caps and
 expiry. Dedicated workflow includes prior wire fault tests. No flush.
 Main CI supplements existing coverage with exact pinned client.
 The suite also drives the real 4,096-entry/32,768-membership and
-64-MiB byte caps, noeviction OOM and HTTP cancellation. Remaining release
-evidence includes measured worst-case invalidation latency, full idle
-horizon, version rollback and all installed Python lanes in V1b.
-Source tests additionally inject bootstrap/deadline failures, exercise
+64-MiB byte caps, noeviction OOM and HTTP cancellation. V1b covered
+version rollback, installed Python lanes and descriptive performance. The
+manual idle-horizon probe remains release evidence. Final Phase B, security
+delta and registry authorization remain pending. Source tests additionally inject bootstrap/deadline failures, exercise
 an independent child process and accelerate expiry of an empty family.
-[V1b integrated qualification](TAG_INVALIDATION_V1B.md) is required before
-staging. Do not infer release readiness from passing source tests.
+[V1b integrated qualification](TAG_INVALIDATION_V1B.md) is merged. Do not infer
+release readiness from passing source tests or a green PR.

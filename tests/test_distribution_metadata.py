@@ -199,6 +199,8 @@ def test_packaged_readme_is_release_specific() -> None:
     assert f"fastapi-cache-stable[redis]=={version}" in description
     assert "CacheConfig" in description
     assert "CacheFailurePolicy" in description
+    assert "exclude_params" in description
+    assert "invalidate_tags" in description
     assert "Latest published stable" not in description
     assert "fastapi-cache-stable==0.7.2" not in description
 
