@@ -48,7 +48,8 @@ generated endpoints, Vary/app isolation, sync/async and Python 3.8–3.14.
 T1a implements private bounded InMemory indexes, exact reverse membership,
 OR/live counts and scope-wide stale-write fencing; T1b adds public validation,
 key composition, lifecycle and HTTP integration. T2
-remains contingent on [separate Redis protocol review](TAG_INVALIDATION_T2A.md), including
+has an [accepted Redis protocol](TAG_INVALIDATION_T2A.md) (#166), with
+implementation and independent review pending, including
 atomic registration, bounded metadata cleanup and unknown commit.
 Never use global flush, unbounded hot-path scans or cross-app tag matching.
 

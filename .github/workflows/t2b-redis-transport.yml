@@ -1,0 +1,70 @@
+name: T2b Redis single-attempt transport
+
+on:
+  pull_request:
+    branches: [stable]
+    paths:
+      - "fastapi_cache/backends/_redis_tag_transport.py"
+      - "tests/test_redis_tag_transport.py"
+      - ".github/workflows/t2b-redis-transport.yml"
+      - "pyproject.toml"
+      - "poetry.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t2b-transport-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  transport:
+    name: Redis 7.4 single-attempt Python ${{ matrix.python }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.8", "3.12", "3.14"]
+    services:
+      redis:
+        image: redis:7.4
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "${{ matrix.python }}"
+      - name: Install pinned client and verify real service
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          python -m pip install -e ".[redis]" redis==5.2.1 pytest
+          python -m pip check
+          python -c "import redis; assert redis.__version__ == '5.2.1'; print(redis.__version__)"
+          docker exec "$(docker ps --filter ancestor=redis:7.4 --format '{{.ID}}' | head -1)" redis-server --version
+      - name: Wire and real Redis mutation-loss qualification
+        env:
+          REQUIRE_TAG_TRANSPORT: "1"
+          T2B_REDIS_URL: redis://127.0.0.1:6379/0
+        run: python -m pytest -q -rs tests/test_redis_tag_transport.py --junitxml=/tmp/t2b-transport.xml
+      - name: Require no skipped test cases
+        run: python -c "import xml.etree.ElementTree as E; suites=E.parse('/tmp/t2b-transport.xml').getroot().findall('testsuite'); assert suites and sum(int(s.attrib['tests']) for s in suites)>0 and all(int(s.attrib['skipped'])==0 for s in suites)"
+      - name: Upload qualification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: t2b-transport-python-${{ matrix.python }}
+          path: /tmp/t2b-transport.xml
+          if-no-files-found: warn
+          retention-days: 30
