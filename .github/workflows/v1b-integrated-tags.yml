@@ -1,0 +1,324 @@
+name: V1b integrated installed tags
+
+on:
+  pull_request:
+    branches: [stable]
+    paths:
+      - "fastapi_cache/**"
+      - "tests/test_tags*.py"
+      - "tests/test_inmemory_tags_core.py"
+      - "tests/test_redis_tags.py"
+      - "tests/test_redis_tag_transport.py"
+      - "tests/test_key_filter.py"
+      - "benchmarks/v1b_*.py"
+      - ".github/workflows/v1b-integrated-tags.yml"
+      - "pyproject.toml"
+      - "poetry.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v1b-integrated-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  artifacts:
+    name: Build exact V1b distributions once
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Build candidate and verify published baseline
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          mkdir -p /tmp/v1b-dist/{candidate,baseline}
+          python -m pip install build==1.2.2 twine
+          python -m build --wheel --sdist --outdir /tmp/v1b-dist/candidate
+          python -m twine check /tmp/v1b-dist/candidate/*
+          python -m pip download --no-deps --only-binary=:all: --dest /tmp/v1b-dist/baseline fastapi-cache-stable==0.8.0
+          python scripts/release_contract.py version > /tmp/v1b-dist/candidate-version.txt
+          cd /tmp/v1b-dist
+          test "$(find candidate -type f | wc -l)" -eq 2
+          test "$(find baseline -type f | wc -l)" -eq 1
+          echo "4a7d200744424f88bfaee2a4b1fc6958e138aa86236c1906964d3cda41861bd1  $(find baseline -name '*.whl')" | sha256sum -c -
+          printf '%s\n' "$EXPECTED_SHA" > source-sha.txt
+          sha256sum baseline/*.whl candidate/*.whl candidate/*.tar.gz > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v1b-exact-distributions
+          path: /tmp/v1b-dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  installed:
+    name: V1b installed Python ${{ matrix.python }}
+    needs: artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+    services:
+      redis:
+        image: redis:7.4.12
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "${{ matrix.python }}"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: v1b-exact-distributions
+          path: /tmp/v1b-dist
+      - name: Verify immutable inputs
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          cd /tmp/v1b-dist
+          test "$(cat source-sha.txt)" = "$EXPECTED_SHA"
+          sha256sum --check SHA256SUMS
+      - name: Qualify exact wheel and sdist, including cross-version rollback
+        env:
+          REQUIRE_TAG_TRANSPORT: "1"
+          T2B_REDIS_URL: redis://127.0.0.1:6379/0
+          T2B_TAGS_URL: redis://127.0.0.1:6379/15
+          REDIS_URL: redis://127.0.0.1:6379/0
+          REQUIRE_REDIS: "1"
+        run: |
+          set -euo pipefail
+          root=/tmp/v1b
+          mkdir -p "$root"/{tests,evidence}
+          cp tests/test_tags.py tests/test_inmemory_tags_core.py tests/test_tags_installed.py \
+             tests/test_redis_tags.py tests/test_redis_tag_transport.py tests/test_key_filter.py \
+             tests/test_app_scope.py tests/test_failure_policy_c3.py tests/test_c4_isolation.py \
+             tests/test_auth_privacy.py tests/test_vary_headers.py tests/test_compatibility.py "$root/tests/"
+          cp benchmarks/v1b_rollback.py "$root/"
+          cp /tmp/v1b-dist/{source-sha.txt,SHA256SUMS,candidate-version.txt} "$root/evidence/"
+          docker exec "$(docker ps --filter ancestor=redis:7.4.12 --format '{{.ID}}' | head -1)" redis-server --version
+          python -m venv "$root/published"
+          a="$root/published/bin/python"
+          baseline=$(find /tmp/v1b-dist/baseline -name '*.whl')
+          "$a" -m pip install "$baseline[redis]" redis==5.2.1 pytest httpx
+          "$a" -m pip check
+          "$a" -m pip freeze --exclude fastapi-cache-stable > "$root/evidence/dependencies.txt"
+          candidate_version=$(cat /tmp/v1b-dist/candidate-version.txt)
+          for kind in wheel sdist; do
+            if [[ "$kind" == wheel ]]; then artifact=$(find /tmp/v1b-dist/candidate -name '*.whl'); else artifact=$(find /tmp/v1b-dist/candidate -name '*.tar.gz'); fi
+            python -m venv "$root/$kind"
+            py="$root/$kind/bin/python"
+            "$py" -m pip install -r "$root/evidence/dependencies.txt"
+            "$py" -m pip install --no-deps "$artifact"
+            "$py" -m pip check
+            "$py" -m pip freeze --exclude fastapi-cache-stable > "$root/evidence/$kind-dependencies.txt"
+            diff -u "$root/evidence/dependencies.txt" "$root/evidence/$kind-dependencies.txt"
+            (
+              cd "$root/tests"
+              "$py" -I -c "import pathlib, sys, fastapi_cache, redis, importlib.metadata as m; p=pathlib.Path(fastapi_cache.__file__).resolve(); assert 'site-packages' in p.parts and pathlib.Path(sys.prefix) in p.parents; assert redis.__version__=='5.2.1'; assert m.version('fastapi-cache-stable')==sys.argv[1]; assert hasattr(fastapi_cache.CacheHandle,'invalidate_tags'); print(p)" "$candidate_version"
+              "$py" -m pytest -q -rs -o 'markers=redis: real Redis integration' --junitxml="$root/evidence/$kind-tags.xml" test_tags.py test_inmemory_tags_core.py test_tags_installed.py test_redis_tags.py test_redis_tag_transport.py test_key_filter.py test_compatibility.py
+              "$py" -I -c "import sys, xml.etree.ElementTree as E; s=E.parse(sys.argv[1]).getroot().findall('testsuite'); assert s and sum(int(x.attrib['tests']) for x in s)>0 and all(int(x.attrib['skipped'])==0 for x in s)" "$root/evidence/$kind-tags.xml"
+              "$py" -m pytest -q -rs -o 'markers=redis: real Redis integration' --junitxml="$root/evidence/$kind-regressions.xml" test_app_scope.py test_failure_policy_c3.py test_c4_isolation.py test_auth_privacy.py test_vary_headers.py
+              # Record skips verbatim for existing regression suites; the
+              # dedicated tag/transport gate above requires zero skips.
+              cd "$root"
+              "$a" -I "$root/v1b_rollback.py" --stage published-seed --expected-version 0.8.0 --output "evidence/$kind-rollback-1.json"
+              "$py" -I "$root/v1b_rollback.py" --stage candidate-seed --expected-version "$candidate_version" --output "evidence/$kind-rollback-2.json"
+              "$a" -I "$root/v1b_rollback.py" --stage published-rollback --expected-version 0.8.0 --output "evidence/$kind-rollback-3.json"
+              "$py" -I -c 'import json,sys; from pathlib import Path; rows=[json.loads(Path(p).read_text()) for p in sys.argv[1:]]; assert len({r["ordinary_physical_key"] for r in rows})==1; assert [r["stage"] for r in rows]==["published-seed","candidate-seed","published-rollback"]' "evidence/$kind-rollback-1.json" "evidence/$kind-rollback-2.json" "evidence/$kind-rollback-3.json"
+            )
+          done
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v1b-installed-python-${{ matrix.python }}
+          path: /tmp/v1b/evidence/
+          if-no-files-found: error
+          retention-days: 30
+
+  performance:
+    name: V1b full descriptive performance
+    needs: artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      redis:
+        image: redis:7.4.12
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: v1b-exact-distributions
+          path: /tmp/v1b-dist
+      - name: Verify immutable inputs
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          cd /tmp/v1b-dist
+          test "$(cat source-sha.txt)" = "$EXPECTED_SHA"
+          sha256sum --check SHA256SUMS
+      - name: Matched installed wheel performance, four balanced rounds
+        run: |
+          set -euo pipefail
+          root=/tmp/v1b-perf
+          mkdir -p "$root/evidence"
+          cp /tmp/v1b-dist/{source-sha.txt,SHA256SUMS,candidate-version.txt} "$root/evidence/"
+          lscpu > "$root/evidence/cpu.txt"
+          cat /proc/meminfo > "$root/evidence/memory.txt"
+          uname -a > "$root/evidence/os.txt"
+          docker exec "$(docker ps --filter ancestor=redis:7.4.12 --format '{{.ID}}' | head -1)" redis-server --version > "$root/evidence/redis.txt"
+          python -m venv "$root/a"
+          python -m venv "$root/b"
+          a="$root/a/bin/python"
+          b="$root/b/bin/python"
+          baseline=$(find /tmp/v1b-dist/baseline -name '*.whl')
+          candidate=$(find /tmp/v1b-dist/candidate -name '*.whl')
+          "$a" -m pip install "$baseline[redis]" fastapi==0.115.12 pydantic==2.8.2 httpx==0.27.0 redis==5.2.1
+          "$a" -m pip check
+          "$a" -m pip freeze --exclude fastapi-cache-stable > "$root/evidence/dependencies.txt"
+          "$b" -m pip install -r "$root/evidence/dependencies.txt"
+          "$b" -m pip install --no-deps "$candidate"
+          "$b" -m pip check
+          "$b" -m pip freeze --exclude fastapi-cache-stable > "$root/evidence/candidate-dependencies.txt"
+          diff -u "$root/evidence/dependencies.txt" "$root/evidence/candidate-dependencies.txt"
+          cp benchmarks/v1b_integrated_tags.py "$root/"
+          cd "$root"
+          candidate_version=$(cat evidence/candidate-version.txt)
+          modes=(published candidate-off candidate-opted-untagged candidate-on)
+          for ((round=0; round<4; round++)); do
+            for offset in 0 1 2 3; do
+              mode=${modes[$(((round + offset) % 4))]}
+              py="$b"; expected="$candidate_version"
+              if [[ "$mode" == published ]]; then py="$a"; expected=0.8.0; fi
+              "$py" -I "$root/v1b_integrated_tags.py" --mode "$mode" --samples 1024 --batches 4 \
+                --expected-version "$expected" --output "evidence/round-$((round + 1))-$mode.json"
+            done
+          done
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          rows = sorted(Path("evidence").glob("round-*.json"))
+          assert len(rows) == 16
+          result = []
+          for path in rows:
+              data = json.loads(path.read_text())
+              assert data["redis_http"]["count"] == 1024
+              assert len(data["redis_http"]["samples_ns"]) == 1024
+              assert data["redis_expiry"]["writes"]["count"] == 256
+              assert len(data["redis_scaling"]) == (8 if data["mode"] == "candidate-on" else 4)
+              assert all(row["removed"] == row["size"] for row in data["redis_scaling"])
+              result.append({"file": path.name, "mode": data["mode"],
+                             "http_median_ns": data["redis_http"]["median_ns"],
+                             "worst_observed_invalidation_ns": max(r["remove_ns"] for r in data["redis_scaling"]),
+                             "max_cardinality_cases": [r["metadata"] for r in data["redis_scaling"] if r["size"] == 4096]})
+          Path("evidence/summary.json").write_text(json.dumps(result, indent=2) + "\n")
+          print(json.dumps(result, indent=2))
+          PY
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v1b-full-performance
+          path: /tmp/v1b-perf/evidence/
+          if-no-files-found: error
+          retention-days: 30
+
+  idle-horizon:
+    name: V1b real maximum Redis idle horizon
+    if: github.event_name == 'workflow_dispatch'
+    needs: artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    services:
+      redis:
+        image: redis:7.4.12
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: v1b-exact-distributions
+          path: /tmp/v1b-dist
+      - name: Verify immutable inputs
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          cd /tmp/v1b-dist
+          test "$(cat source-sha.txt)" = "$EXPECTED_SHA"
+          sha256sum --check SHA256SUMS
+      - name: Observe real maximum TTL and metadata grace
+        run: |
+          set -euo pipefail
+          root=/tmp/v1b-idle
+          mkdir -p "$root/evidence"
+          cp /tmp/v1b-dist/{source-sha.txt,SHA256SUMS,candidate-version.txt} "$root/evidence/"
+          python -m venv "$root/venv"
+          py="$root/venv/bin/python"
+          candidate=$(find /tmp/v1b-dist/candidate -name '*.whl')
+          "$py" -m pip install "$candidate[redis]" redis==5.2.1
+          "$py" -m pip check
+          "$py" -m pip freeze > "$root/evidence/dependencies.txt"
+          cp benchmarks/v1b_idle_horizon.py "$root/"
+          cd "$root"
+          "$py" -I "$root/v1b_idle_horizon.py" --output "$root/evidence/horizon.json"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v1b-idle-horizon
+          path: /tmp/v1b-idle/evidence/
+          if-no-files-found: error
+          retention-days: 30

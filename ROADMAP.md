@@ -78,9 +78,10 @@ published as 0.9.0. [T0 tags contract](docs/architecture/TAG_INVALIDATION_T0.md)
 merged in [#161](https://github.com/agustin18/fastapi-cache/pull/161).
 T1a private InMemory primitives (#164) and T1b public integration (#165)
 are merged in development. [T2a Redis protocol](docs/architecture/TAG_INVALIDATION_T2A.md) accepted in
-#166 and V1a local installed evidence merged in #167. The single-attempt transport (#168) is merged. Next: combined T2b Lua
-storage/indexes and decorator/handle integration, then V1b integrated
-qualification and release review. Redis tags remain unpublished. Keep #49/#97 open through publication.
+#166 and V1a local installed evidence merged in #167. The single-attempt transport (#168) and combined T2b Lua storage/indexes
+and decorator/handle integration (#169, c099d9d) are merged. Next:
+[V1b integrated qualification](docs/architecture/TAG_INVALIDATION_V1B.md),
+then separate staging and release review. Redis tags remain unpublished. Keep #49/#97 open through publication.
 Experimental DynamoDB TTL correction [#162](https://github.com/agustin18/fastapi-cache/pull/162)
 is merged in development; #45 remains open for lifecycle, unsupported clear
 and real-service evidence. No capability promotion.

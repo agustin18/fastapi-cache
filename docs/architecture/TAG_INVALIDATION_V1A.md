@@ -1,8 +1,8 @@
 # V1a — local installed qualification (candidate, not release signoff)
 
 Refs #97, #49, #53, #100, #111, #112. T1b #165 is merged in development.
-This independent infrastructure track can run while T2a is reviewed.
-V1b remains required on the integrated candidate after T2b. No runtime,
+V1a merged #167 (1c660df). [V1b](TAG_INVALIDATION_V1B.md) remains required
+on the integrated candidate after merged T2b #169. No runtime,
 dependency, version, published API or prior release changes.
 
 ## Installed correctness
