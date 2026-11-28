@@ -53,8 +53,8 @@ def test_dynamodb_expired_read_and_close_gap() -> None:
         assert profile.clear_key is profile.clear_namespace is Capability.UNSUPPORTED
         assert profile.app_scope is Capability.UNSUPPORTED
         assert profile.ownership == "experimental"
-        # Explicitly reproduce #45, do not mark this as supported behavior.
-        assert await backend.get("expired") == b"expired"
+        # Expired items are rejected by both reads; close remains experimental.
+        assert await backend.get("expired") is None
         assert await backend.get_with_ttl("expired") == (0, None)
         with pytest.raises(NotImplementedError):
             await backend.clear(key="expired")

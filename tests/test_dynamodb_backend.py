@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+import importlib
 from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
@@ -146,3 +147,40 @@ def test_clear_is_not_implemented(backend: DynamoBackend) -> None:
 
     with pytest.raises(NotImplementedError):
         asyncio.run(backend.clear(key="app:key"))
+
+
+@pytest.mark.parametrize("expire", [-1, 0, 1])
+def test_direct_and_ttl_reads_agree_at_deadline(
+    backend: DynamoBackend, client: FakeDynamoClient,
+    monkeypatch: pytest.MonkeyPatch, expire: int,
+) -> None:
+    module = importlib.import_module("fastapi_cache.backends.dynamodb")
+    now = [1000]
+    monkeypatch.setattr(module, "_now", lambda: now[0])
+
+    async def verify() -> None:
+        await backend.set("key", b"", expire=expire)
+        assert client.items["key"]["ttl"] == {"N": str(1000 + expire)}
+        if expire > 0:
+            assert await backend.get("key") == b""
+            assert await backend.get_with_ttl("key") == (expire, b"")
+            now[0] += expire
+        assert await backend.get("key") is None
+        assert await backend.get_with_ttl("key") == (0, None)
+        # DynamoDB may retain the expired item; reads must still miss.
+        assert "key" in client.items
+        await backend.set("key", b"fresh", expire=None)
+        assert "ttl" not in client.items["key"]
+        assert await backend.get("key") == b"fresh"
+        assert await backend.get_with_ttl("key") == (-1, b"fresh")
+
+    asyncio.run(verify())
+
+
+def test_direct_expired_read_does_not_delete_item(
+    backend: DynamoBackend, client: FakeDynamoClient,
+) -> None:
+    client.items["key"] = {"value": {"B": b"old"}, "ttl": {"N": "1"}}
+    assert asyncio.run(backend.get("key")) is None
+    assert "key" in client.items
+    assert [call[0] for call in client.calls] == ["get_item"]
