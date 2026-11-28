@@ -18,9 +18,13 @@ all lock-held mutations are synchronous, so cancellation cannot interrupt
 release. Shared use across distinct event loops/threads is not qualified;
 T1b must enforce the tagged-path loop ownership contract.
 
-Registration refuses new indexed entries at min(max_entries, 10,000)
-without evicting data for metadata space; ordinary LRU capacity behavior
-is unchanged. The private primitive also rejects empty or over-eight tag counts and
+Registration enforces min(max_entries, 10,000) on the resulting index.
+At the cap, insertion may proceed only when the single normal capacity
+victim (expired first, otherwise LRU) is itself indexed and frees a slot.
+Otherwise the write bypasses without mutation. No additional or different
+victim may be selected to make metadata space; existing raw-key overwrites
+cannot evict another entry. The victim and TTL are determined from the same
+clock sample under the existing lock. Ordinary capacity behavior is unchanged. The private primitive also rejects empty or over-eight tag counts and
 mismatched scope/namespace invalidation boundaries. T1b must validate
 canonical syntax and uniqueness before any public admission. Raw overwrites remove membership;
 tagged lookup cannot treat raw bytes as a valid hit. A registration failure

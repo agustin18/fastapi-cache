@@ -276,3 +276,63 @@ def test_concurrent_admissions_and_expired_eviction(monkeypatch: pytest.MonkeyPa
         assert not backend._tag_tickets
 
     asyncio.run(verify())
+
+
+def test_tag_capacity_uses_only_normal_victim(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = [100]
+    monkeypatch.setattr(inmemory.time, "time", lambda: now[0])
+    monkeypatch.setattr(inmemory, "_MAX_TAGGED_ENTRIES", 1)
+
+    async def verify() -> None:
+        backend = InMemoryBackend(max_entries=2)
+        await backend.set("ordinary", b"keep")
+        await write(backend, expire=1)
+        # The ordinary LRU victim cannot free a metadata slot.
+        ticket = await admit(backend, NS + ":second")
+        try:
+            assert not await backend._tag_store(ticket, b"new", 30)
+            assert list(backend._recency or ()) == ["ordinary", KEY]
+            assert set(backend._store) == {"ordinary", KEY}
+        finally:
+            backend._tag_release(ticket)
+
+        # Once the tagged entry expires, ordinary expiry-first eviction
+        # can free both the value slot and the metadata slot.
+        now[0] += 1
+        await write(backend, NS + ":second")
+        assert await backend.get("ordinary") == b"keep"
+        assert KEY not in backend._store
+        assert set(backend._tags_by_key) == {NS + ":second"}
+        assert len(backend._keys_by_tag) == 2
+
+        # An existing raw key is not a new capacity insertion; it cannot
+        # evict an unrelated indexed entry just to acquire membership.
+        # Use a reserved-format raw key to keep the private API contract.
+        await backend.clear(key="ordinary")
+        raw_key = NS + ":raw"
+        await backend.set(raw_key, b"keep")
+        ticket = await admit(backend, raw_key)
+        try:
+            assert not await backend._tag_store(ticket, b"new", 30)
+            assert await backend.get(raw_key) == b"keep"
+        finally:
+            backend._tag_release(ticket)
+
+    asyncio.run(verify())
+
+
+def test_tag_lookup_deadline_between_clock_samples(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(inmemory.time, "time", lambda: 100)
+
+    async def verify() -> None:
+        backend = InMemoryBackend(max_entries=2)
+        await write(backend, expire=1)
+        ticks = iter((100, 101))
+        monkeypatch.setattr(InMemoryBackend, "_now", property(lambda self: next(ticks)))
+        ticket = await admit(backend)
+        backend._tag_release(ticket)
+        assert not backend._store
+        assert not backend._tags_by_key
+        assert not backend._keys_by_tag
+
+    asyncio.run(verify())

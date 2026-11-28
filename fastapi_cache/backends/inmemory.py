@@ -191,21 +191,26 @@ class InMemoryBackend(Backend):
                 return v.data
             return None
 
-    def _set_locked(self, key: str, value: bytes, expire: Optional[int]) -> None:
+    def _capacity_victim(self, key: str, now: int) -> Optional[str]:
+        if (
+            self._recency is None or self.max_entries is None
+            or key in self._store or len(self._store) < self.max_entries
+        ):
+            return None
+        # Select exactly the normal capacity victim: expiry first, then LRU.
+        assert self._expiry_index is not None  # noqa: S101
+        expired = self._expiry_index.oldest_expired(now)
+        return expired if expired is not None else next(iter(self._recency))
+
+    def _set_locked(
+        self, key: str, value: bytes, expire: Optional[int],
+        now: int, victim: Optional[str],
+    ) -> None:
         # A raw overwrite cannot inherit old tagged membership.
         self._remove_tags(key)
-        ttl_ts = None if expire is None else self._now + expire
-        if self._recency is not None and self.max_entries is not None:
-            # Each new key needs at most ONE freed slot. Reclaim the
-            # earliest expired entry first, not an arbitrary live LRU
-            # entry. No scan and no unbounded cleanup under the lock.
-            if key not in self._store and len(self._store) >= self.max_entries:
-                assert self._expiry_index is not None  # noqa: S101
-                expired = self._expiry_index.oldest_expired(self._now)
-                if expired is not None:
-                    self._discard(expired)
-                else:
-                    self._discard(next(iter(self._recency)))
+        ttl_ts = None if expire is None else now + expire
+        if victim is not None:
+            self._discard(victim)
         self._store[key] = Value(value, ttl_ts)
         if self._recency is not None:
             self._recency[key] = None
@@ -215,7 +220,8 @@ class InMemoryBackend(Backend):
 
     async def set(self, key: str, value: bytes, expire: Optional[int] = None) -> None:
         async with self._get_lock():
-            self._set_locked(key, value, expire)
+            now = self._now
+            self._set_locked(key, value, expire, now, self._capacity_victim(key, now))
 
     def _require_tag_capacity(self) -> int:
         if self.max_entries is None:
@@ -267,10 +273,19 @@ class InMemoryBackend(Backend):
             if ticket not in self._tag_tickets or not ticket.valid:
                 return False
             key = ticket.key
-            if key not in self._tags_by_key and len(self._tags_by_key) >= cap:
+            now = self._now
+            victim = self._capacity_victim(key, now)
+            if (
+                key not in self._tags_by_key
+                and len(self._tags_by_key) >= cap
+                and (victim is None or victim not in self._tags_by_key)
+            ):
                 return False
+            # A normal capacity eviction of an indexed victim frees a
+            # membership slot. Never choose a second or different victim
+            # just to make room in the metadata budget.
             try:
-                self._set_locked(key, value, expire)
+                self._set_locked(key, value, expire, now, victim)
                 self._register_tags(key, ticket.tags)
             except BaseException:
                 # Registration is not transactional on allocation failure.
