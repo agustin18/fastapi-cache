@@ -9,9 +9,10 @@ import asyncio
 import gc
 import json
 import statistics
+import sys
 import time
 import tracemalloc
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, distribution, version
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -23,6 +24,11 @@ from fastapi_cache import CacheConfig, CacheHandle
 from fastapi_cache.app import _physical_key
 from fastapi_cache.backends.inmemory import InMemoryBackend
 from fastapi_cache.decorator import cache
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise RuntimeError(message)
 
 
 def _builder(*args: Any, **kwargs: Any) -> str:
@@ -48,18 +54,18 @@ async def http_samples(mode: str, samples: int) -> Dict[str, Any]:
     await handle.start(app)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://app.test") as client:
         first = await client.get("/value?number=1")
-        assert first.status_code == 200 and first.json() == 1
-        assert first.headers["X-FastAPI-Cache"] == "MISS"
+        require(first.status_code == 200 and first.json() == 1, "V1a correctness invariant failed")
+        require(first.headers["X-FastAPI-Cache"] == "MISS", "V1a correctness invariant failed")
         for _ in range(16):
-            assert (await client.get("/value?number=1")).headers["X-FastAPI-Cache"] == "HIT"
+            require((await client.get("/value?number=1")).headers["X-FastAPI-Cache"] == "HIT", "V1a correctness invariant failed")
         raw: List[int] = []
         for _ in range(samples):
             start = time.perf_counter_ns()
             response = await client.get("/value?number=1")
             raw.append(time.perf_counter_ns() - start)
-            assert response.status_code == 200 and response.json() == 1
-            assert response.headers["X-FastAPI-Cache"] == "HIT"
-        assert calls == 1
+            require(response.status_code == 200 and response.json() == 1, "V1a correctness invariant failed")
+            require(response.headers["X-FastAPI-Cache"] == "HIT", "V1a correctness invariant failed")
+        require(calls == 1, "V1a correctness invariant failed")
     await handle.aclose()
     return {"samples_ns": raw, "median_ns": statistics.median(raw), "count": samples}
 
@@ -85,9 +91,10 @@ async def scaling(mode: str, size: int, cardinality: int, memory: bool) -> Dict[
             if tagged:
                 key = _physical_key(config, "catalog", logical, tags)
                 _, _, ticket = await backend._tag_lookup(key, tags)
-                assert ticket is not None
+                if ticket is None:
+                    raise RuntimeError("Missing tag admission ticket")
                 try:
-                    assert await backend._tag_store(ticket, b"value", 600)
+                    require(await backend._tag_store(ticket, b"value", 600), "V1a correctness invariant failed")
                 finally:
                     backend._tag_release(ticket)
             else:
@@ -95,19 +102,19 @@ async def scaling(mode: str, size: int, cardinality: int, memory: bool) -> Dict[
                 await backend.set(key, b"value", 600)
         fill_ns = time.perf_counter_ns() - start
         count = len(backend._store)
-        assert count == size
+        require(count == size, "V1a correctness invariant failed")
         live_bytes, peak_bytes = tracemalloc.get_traced_memory() if memory else (None, None)
         indexed = len(backend._tags_by_key) if tagged else 0
         memberships = sum(map(len, backend._keys_by_tag.values())) if tagged else 0
         if tagged:
-            assert indexed == size and memberships == size * cardinality
-            assert not backend._tag_tickets
+            require(indexed == size and memberships == size * cardinality, "V1a correctness invariant failed")
+            require(not backend._tag_tickets, "V1a correctness invariant failed")
         start = time.perf_counter_ns()
         removed = await handle.invalidate_tags(*tags, namespace="catalog") if tagged else await handle.clear(namespace="catalog")
         remove_ns = time.perf_counter_ns() - start
-        assert removed == size and not backend._store
+        require(removed == size and not backend._store, "V1a correctness invariant failed")
         if tagged:
-            assert not backend._tags_by_key and not backend._keys_by_tag
+            require(not backend._tags_by_key and not backend._keys_by_tag, "V1a correctness invariant failed")
         await handle.aclose()
         return {
             "entries": size, "tags_per_entry": cardinality if tagged else 0,
@@ -140,8 +147,16 @@ def main() -> None:
     parser.add_argument("--expected-version", required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    assert "site-packages" in str(Path(fastapi_cache.__file__).resolve())  # type: ignore[arg-type]
-    assert version("fastapi-cache-stable") == args.expected_version
+    location = Path(fastapi_cache.__file__).resolve()  # type: ignore[arg-type]
+    require("site-packages" in location.parts and location.is_relative_to(Path(sys.prefix)),
+            "Expected isolated installed cache distribution")
+    try:
+        distribution("fastapi-cache2")
+    except PackageNotFoundError:
+        pass
+    else:
+        raise RuntimeError("Conflicting import owner")
+    require(version("fastapi-cache-stable") == args.expected_version, "V1a correctness invariant failed")
     result = asyncio.run(run(args.mode, args.samples))
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"mode": result["mode"], "version": result["version"], "http_count": result["http_hit"]["count"], "scaling_cases": len(result["scaling"])}))
