@@ -3,8 +3,8 @@
 **0.8.0 is published.** [fastapi-cache-stable 0.8.0](reference/releases.md)
 was released 2026-11-26 with opt-in app-scoped configuration/lifecycle, backend
 contracts, failure policies and installed isolation evidence. The legacy
-singleton default remains compatible. `stable` contains subsequent docs and infrastructure; changes
-in an unmerged PR are **not installed**. This page describes proposals, not
+singleton default remains compatible. `stable` contains subsequent development
+changes; merged source does not imply a published distribution. This page describes proposals, not
 a shipping date, certification or approval to publish.
 
 ## 0.8.0 release status (2026-11-26)
@@ -33,7 +33,7 @@ or threshold is inferred from that evidence. #100 remains open.
 
 ## Next priority: 0.9
 
-The next track is [#97](https://github.com/agustin18/fastapi-cache/issues/97) tag invalidation and [#49](https://github.com/agustin18/fastapi-cache/issues/49) safe parameter filtering, with the remaining #53/#100/#111/#112 residual scopes kept explicit. No 0.9 runtime API is approved yet.
+The next track is [#97](https://github.com/agustin18/fastapi-cache/issues/97) tag invalidation and [#49](https://github.com/agustin18/fastapi-cache/issues/49) safe parameter filtering, with the remaining #53/#100/#111/#112 residual scopes kept explicit. K1 is merged in development ([#159](https://github.com/agustin18/fastapi-cache/pull/159)); the T0 tag contract is accepted ([#161](https://github.com/agustin18/fastapi-cache/pull/161)). T1a internal InMemory primitives are merged ([#164](https://github.com/agustin18/fastapi-cache/pull/164)); T1b public integration is next, followed by separately reviewed Redis T2 and V1 installed integration. Neither K1 nor tags is published in 0.8.0. The experimental DynamoDB TTL fix ([#162](https://github.com/agustin18/fastapi-cache/pull/162)) is merged in development; no capability promotion.
 
 [#51](https://github.com/agustin18/fastapi-cache/issues/51) is completed for standard CPython 3.14 in published 0.7.2. Final Phase B passed 25/25 jobs; see the [release evidence](reference/releases.md). Python 3.8–3.10 remain functional legacy targets; 3.11–3.14 are the security target. Free-threaded 3.14t and 3.15 are outside scope; Memcached and DynamoDB remain experimental. Each future release still requires fresh exact-artifact evidence and separate authorization.
 
