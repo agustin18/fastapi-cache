@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import sys
 from typing import Any, Dict
 from urllib.parse import urlsplit
 
@@ -151,6 +152,11 @@ def test_real_expiry_and_incarnation_loss() -> None:
     async def scenario(client: Any, a: Any, b: Any) -> None:
         key = _key(a)
         await _put(a, key, expire=1)
+        # Use a server-time barrier, not an assumed network delay.
+        for _ in range(20):
+            if 0 < await client.pttl(key) < 1000:
+                break
+            await asyncio.sleep(0.005)
         # Subsecond entries must not be served as HTTP hits.
         _, hit, ticket = await a._tag_lookup(key, TAG)
         assert hit is None and ticket is not None
@@ -513,3 +519,118 @@ def test_lookup_reply_validation(monkeypatch: pytest.MonkeyPatch) -> None:
             await client.aclose()
 
     asyncio.run(verify())
+
+
+def test_real_cross_process_fence_and_registration() -> None:
+    async def scenario(client: Any, a: Any, b: Any) -> None:
+        key = _key(a)
+        _, _, ticket = await a._tag_lookup(key, TAG)
+        assert ticket is not None
+        child = """
+import asyncio
+import sys
+from redis.asyncio import Redis
+from fastapi_cache.backends.redis import RedisBackend
+
+async def main():
+    redis = Redis.from_url(sys.argv[1], socket_timeout=5)
+    backend = RedisBackend(redis, enable_tags=True)
+    key = sys.argv[2]
+    tags = ('products', 'stock')
+    try:
+        assert await backend._tag_invalidate(key.rsplit(':', 2)[0], key.rsplit(':', 1)[0], tags) == 0
+        _, _, ticket = await backend._tag_lookup(key, tags)
+        assert ticket is not None
+        assert await backend._tag_store(ticket, b'child', 60)
+    finally:
+        await redis.aclose()
+
+asyncio.run(main())
+"""
+        process = await asyncio.create_subprocess_exec(  # noqa: S603
+            sys.executable, "-c", child, _url(), key,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            stdout, stderr = await asyncio.wait_for(process.communicate(), 30)
+        except asyncio.TimeoutError:
+            process.kill()
+            await process.communicate()
+            raise
+        assert process.returncode == 0, (stdout, stderr)
+        assert not await a._tag_store(ticket, b"stale", 60)
+        assert await b.get(key) == b"child"
+        assert await client.hget(ROOT + ":control", "tickets") == b"0"
+
+    asyncio.run(_run(scenario))
+
+
+@pytest.mark.parametrize("stage", ("before-dirty", "bootstrap", "expiry"))
+def test_real_bootstrap_and_deadline_failure(stage: str) -> None:
+    async def scenario(client: Any, a: Any, b: Any) -> None:
+        from redis.exceptions import ResponseError
+
+        from fastapi_cache.backends._redis_tag_scripts import KEYS, SCRIPT
+
+        key = _key(a)
+        markers = {
+            "before-dirty": "        redis.call('HSET',C,'schema','1','inc',inc,'health','dirty',",
+            "bootstrap": "        check(redis.call('PEXPIREAT',C,deadline)==1)",
+            "expiry": "    for _,k in ipairs(KEYS) do check(redis.call('PEXPIREAT',k,deadline)==1) end",
+        }
+        marker = markers[stage]
+        assert marker in SCRIPT
+        changed = SCRIPT.replace(marker, "error('injected failure')\n" + marker, 1)
+        with pytest.raises(ResponseError, match="injected failure"):
+            await a._tags.transport.eval_once(changed, KEYS, [
+                "lookup", "a" * 32, "b" * 32, key, _ns(key), _scope(key),
+                ",".join(TAG), 0, b"",
+            ])
+        assert await client.get(key) is None
+        if stage == "before-dirty":
+            assert not await client.exists(*KEYS)
+            _, _, ticket = await b._tag_lookup(key, TAG)
+            assert ticket is not None
+            await b._tag_release(ticket)
+        else:
+            assert await client.hget(ROOT + ":control", "health") == b"dirty"
+            with pytest.raises(ResponseError, match="integrity"):
+                await b._tag_lookup(key, TAG)
+            with pytest.raises(ResponseError, match="integrity"):
+                await b._tag_invalidate(_scope(key), _ns(key), TAG)
+
+    asyncio.run(_run(scenario))
+
+
+def test_real_empty_family_expiration_and_new_incarnation() -> None:
+    async def scenario(client: Any, a: Any, b: Any) -> None:
+        from fastapi_cache.backends._redis_tag_scripts import KEYS
+
+        key = _key(a)
+        _, _, first = await a._tag_lookup(key, TAG)
+        assert first is not None
+        await a._tag_release(first)
+        deadlines = [await client.pexpiretime(k) for k in KEYS]
+        assert len(set(deadlines)) == 1
+        now = await client.time()
+        ms = now[0] * 1000 + now[1] // 1000
+        assert 0 < deadlines[0] - ms <= 240000
+        assert await client.hget(ROOT + ":control", "tickets") == b"0"
+        # Accelerate only an empty family in the disposable DB. This
+        # exercises actual Redis expiration/recreation, not the full
+        # production idle horizon or arbitrary administrator mutation.
+        deadline = ms + 100
+        await client.hset(ROOT + ":control", "deadline", deadline)
+        for k in KEYS:
+            await client.pexpireat(k, deadline)
+        for _ in range(100):
+            if not await client.exists(*KEYS):
+                break
+            await asyncio.sleep(0.02)
+        assert not await client.exists(*KEYS)
+        _, _, second = await b._tag_lookup(key, TAG)
+        assert second is not None and second.incarnation != first.incarnation
+        assert not await a._tag_store(first, b"old", 60)
+        assert await b._tag_store(second, b"new", 60)
+
+    asyncio.run(_run(scenario))

@@ -49,7 +49,8 @@ T1a implements private bounded InMemory indexes, exact reverse membership,
 OR/live counts and scope-wide stale-write fencing; T1b adds public validation,
 key composition, lifecycle and HTTP integration. T2
 has an [accepted Redis protocol](TAG_INVALIDATION_T2A.md) (#166), with
-implementation and independent review pending, including
+private single-attempt transport merged (#168); combined T2b implementation
+and independent review pending, including
 atomic registration, bounded metadata cleanup and unknown commit.
 Never use global flush, unbounded hot-path scans or cross-app tag matching.
 

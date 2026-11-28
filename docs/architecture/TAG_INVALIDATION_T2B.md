@@ -44,7 +44,8 @@ expiry. Dedicated workflow includes prior wire fault tests. No flush.
 Main CI supplements existing coverage with exact pinned client.
 The suite also drives the real 4,096-entry/32,768-membership and
 64-MiB byte caps, noeviction OOM and HTTP cancellation. Remaining release
-evidence includes measured worst-case invalidation latency, bootstrap/
-expiry-write fault injection, real process boundaries, idle metadata
-expiry, version rollback and all installed Python lanes in V1b.
+evidence includes measured worst-case invalidation latency, full idle
+horizon, version rollback and all installed Python lanes in V1b.
+Source tests additionally inject bootstrap/deadline failures, exercise
+an independent child process and accelerate expiry of an empty family.
 Do not infer release readiness from passing source tests.
