@@ -1,13 +1,13 @@
-# Public API reference · published 0.8.0
+# Public API reference · published 0.9.0
 
 This page documents public entry points present in **the published
-fastapi-cache-stable 0.8.0 wheel and sdist**. It does not advertise
+fastapi-cache-stable 0.9.0 wheel and sdist**. It does not advertise
 experimental internal APIs, future backend parity, or unreleased
 source-only behavior. The exact TTL boundary and decode-before-304 fixes
 from [#123](https://github.com/agustin18/fastapi-cache/pull/123) and
 [#124](https://github.com/agustin18/fastapi-cache/pull/124) are included
 in this tagged release. For exact signatures inspect the
-[source at annotated tag v0.8.0](https://github.com/agustin18/fastapi-cache/tree/v0.8.0/fastapi_cache)
+[source at annotated tag v0.9.0](https://github.com/agustin18/fastapi-cache/tree/v0.9.0/fastapi_cache)
 and [artifact provenance](releases.md).
 
 ## FastAPICache lifecycle
@@ -34,7 +34,7 @@ async def items():
     return {"ok": True}
 ```
 
-| Argument | Published 0.8.0 meaning |
+| Argument | Published 0.9.0 meaning |
 |---|---|
 | `expire: Optional[int]` | Seconds of TTL; None uses configured default, potentially unlimited |
 | `namespace: str` | Namespace under the configured **process-global prefix**, not implicit app/tenant isolation |
@@ -44,13 +44,25 @@ async def items():
 | `infer_response_model: bool` | Opt-in FastAPI response-model inference (disabled by default for legacy compatibility) |
 | `vary_headers: Optional[Sequence[str]]` | Explicit public request-header variants; not a substitute for tenant isolation |
 | `injected_dependency_namespace: str` | Namespace for injected request/response dependencies |
-| `scope: str` | `legacy` default; `app` requires a bound `CacheHandle` (0.8.0) |
-| `handle: Optional[CacheHandle]` | Explicit handle; implies app scope (0.8.0); cannot be combined with `scope="app"` |
+| `scope: str` | `legacy` default; `app` requires a bound `CacheHandle` (0.9.0) |
+| `handle: Optional[CacheHandle]` | Explicit handle; implies app scope (0.9.0); cannot be combined with `scope="app"` |
+| `exclude_params: Optional[Sequence[str]]` | Opt-in filtering for explicit zero-argument service dependencies; unsupported/ambiguous contexts bypass caching |
+| `tags: Optional[Sequence[str]]` | Opt-in literal tags for app-scoped bounded InMemory or qualified standalone Redis; normalized, lowercase and bounded |
 
 FastAPI route decorators must be **above** `@cache`. An HTTP `Vary`
 header by itself does not partition a cached object by identity.
 
-## App scope and failure policies — published 0.8.0
+## Tag invalidation — published 0.9.0
+
+`@cache(tags=("orders",), scope="app")` associates a tagged app-scoped entry
+with normalized literal tags. Invalidate the union with
+`await handle.invalidate_tags("orders", namespace="catalog")`. InMemory uses
+a bounded local index; Redis requires `RedisBackend(client, enable_tags=True)`
+and the documented standalone profile. Invalidation is scoped, not a global
+flush, and does not revoke in-flight or intermediary responses. No automatic
+tenant isolation is provided.
+
+## App scope and failure policies — published 0.9.0
 
 ```python
 from fastapi_cache import CacheConfig, CacheFailurePolicy, CacheHandle
@@ -100,7 +112,7 @@ Typed validation, tagged conversion, custom coder and Pickle errors are not
 recovered. This is not a retry, repair or distributed-consistency API; see
 [#112](https://github.com/agustin18/fastapi-cache/issues/112) for residual limits.
 
-## InMemoryBackend — published 0.8.0
+## InMemoryBackend — published 0.9.0
 
 ```python
 from fastapi_cache import FastAPICache
@@ -111,7 +123,7 @@ FastAPICache.init(backend, prefix="demo")
 ```
 
 `InMemoryBackend(*, max_entries: Optional[int] = None)` is **shipped in
-0.8.0**, but not present in published 0.5.0. `None` retains the
+0.9.0**, but not present in published 0.5.0. `None` retains the
 unbounded, process-local default. A positive integer caps **entry count
 per backend instance**, never bytes, workers or total process RSS.
 `bool`, zero, negative and non-integer capacities fail validation.
@@ -120,7 +132,7 @@ is reclaimed if possible, else the least-recently-used key is evicted.
 There is no background sweeper; explicit namespace clearing may still
 scan all local keys under the async lock.
 
-**TTL note:** the published 0.8.0 InMemory implementation uses
+**TTL note:** the published 0.9.0 InMemory implementation uses
 integer wall-clock seconds and an inclusive `ttl_ts <= now` expiry test;
 zero and negative TTLs are expired consistently, and a backward wall-clock
 jump is not a monotonicity guarantee. See the
@@ -149,7 +161,7 @@ are not certified by the standalone service matrix.
   of conditional HTTP decoding requires its own security review.
 
 Malformed cached HIT bytes are decoded before a conditional
-`304` in published 0.8.0. By default, decode failures propagate and do not
+`304` in published 0.9.0. By default, decode failures propagate and do not
 automatically invalidate or retry. The app-scoped `recover_json` opt-in has
 only the narrow uncached-recompute behavior described above. The broader corruption/retry policy
 remains open under [#112](https://github.com/agustin18/fastapi-cache/issues/112).

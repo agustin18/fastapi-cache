@@ -1,9 +1,8 @@
-# fastapi-cache-stable 0.9.0 — release notes (promotion candidate)
+# fastapi-cache-stable 0.9.0 — release notes
 
-**Status:** promotion candidate, not published. The source version and release
-records are prepared for review; no tag, TestPyPI or PyPI artifact is
-authorized by this document.
-The current published release remains [0.8.0](RELEASE_NOTES_0.8.0.md).
+**Published:** 2026-11-28 on PyPI. Install the exact released artifact with
+`python -m pip install "fastapi-cache-stable==0.9.0"` or
+`python -m pip install "fastapi-cache-stable[redis]==0.9.0"`.
 
 0.9.0 adds two opt-in caching features and one experimental-provider
 correction. Existing imports, singleton initialization, default keys and
@@ -81,6 +80,6 @@ V1b installed, rollback and descriptive performance evidence is recorded in
 the V1b workflow artifacts and [TAG_INVALIDATION_V1B.md](../architecture/TAG_INVALIDATION_V1B.md).
 The actual maximum idle-horizon probe requires more than 3,700 seconds of real
 time and is available only through manual `workflow_dispatch`; it is not a PR
-gate. Final source SHA, Phase B, fresh security delta, exact artifact hashes,
-TestPyPI/PyPI and provenance remain separate release gates. This staging
-record does not authorize a tag or registry upload.
+gate. The exact artifact hashes, Phase B evidence, TestPyPI/PyPI parity, security
+delta and provenance are recorded in [RELEASE_STATUS_0.9.0.md](RELEASE_STATUS_0.9.0.md)
+and the GitHub Release. No rebuild or reuse of 0.8.0 approval occurred.

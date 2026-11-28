@@ -1,9 +1,10 @@
 # Published releases and evidence
 
-Release tags are immutable reference points. The repository's `stable` branch may contain later documentation or unreleased work. Bounded InMemory is published in **0.8.0**; it is not part of a 0.5.0 artifact.
+Release tags are immutable reference points. The repository's `stable` branch may contain later documentation or unreleased work. Bounded InMemory is published in **0.9.0**; it is not part of a 0.5.0 artifact.
 
 | Release | Status | Highlights |
 |---|---|---|
+| [0.9.0](https://pypi.org/project/fastapi-cache-stable/0.9.0/) | Published 2026-11-28 | Opt-in filtering/tags, DynamoDB TTL correction and V1b installed evidence |
 | [0.8.0](https://pypi.org/project/fastapi-cache-stable/0.8.0/) | Published 2026-11-26 | Opt-in app scope, failure policies, backend contracts and C4 isolation evidence |
 | [0.7.2](https://pypi.org/project/fastapi-cache-stable/0.7.2/) | Published 2026-11-25 | Standard CPython 3.14 compatibility; no runtime or API changes |
 | [0.7.1](https://pypi.org/project/fastapi-cache-stable/0.7.1/) | Published 2026-11-24 | Metadata-only correction over 0.7.0; rebuilds the PyPI long description |
@@ -14,6 +15,14 @@ Release tags are immutable reference points. The repository's `stable` branch ma
 | [0.4.0](https://pypi.org/project/fastapi-cache-stable/0.4.0/) | Published 2026-11-20 | Redis-py 4–8 conditional compatibility |
 | [0.3.1](https://pypi.org/project/fastapi-cache-stable/0.3.1/) | Historical | Explicit-Request/default-builder cache bypass |
 | [0.3.0](https://pypi.org/project/fastapi-cache-stable/0.3.0/) | Historical | Initial stable migration line |
+
+## 0.9.0 provenance
+
+- Annotated tag `v0.9.0` -> `1233c0ae3bde4f96996b496c4e45e3431bd40f35` (tag object `5c58c0424f8ebbbeccde42a1bc92fe73417c6557`)
+- Phase B `46197054217` (25 of 25); TestPyPI `46197570306`; PyPI `46197724665`
+- Wheel `6b659873f19fc70e8ad878d35cf5ea4411b13c756e7a4098da0890d3053a222a`
+- Sdist `8156a9280cbc61c4b4ef7d3a958a77ea2f94f10c64f45a193236a0215b3369bd`
+- [0.9.0 release status](https://github.com/agustin18/fastapi-cache/blob/stable/docs/releases/RELEASE_STATUS_0.9.0.md)
 
 ## 0.8.0 provenance
 

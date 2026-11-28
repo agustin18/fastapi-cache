@@ -2,9 +2,9 @@
 
 ## Distribution and Python
 
-| Item | Published 0.8.0 |
+| Item | Published 0.9.0 |
 |---|---|
-| Package on PyPI | [`fastapi-cache-stable==0.8.0`](https://pypi.org/project/fastapi-cache-stable/0.8.0/) |
+| Package on PyPI | [`fastapi-cache-stable==0.9.0`](https://pypi.org/project/fastapi-cache-stable/0.9.0/) |
 | Python import | `fastapi_cache` |
 | Requires-Python | `>=3.8,<3.15` |
 | Security-maintained server-side target | CPython 3.11–3.14 |
@@ -12,24 +12,24 @@
 | Python 3.14 | Supported; standard CPython 3.14 |
 | FastAPI / Pydantic | Tested across pinned legacy and modern CI profiles |
 
-Published 0.8.0 includes standard CPython 3.14 and the modern Redis extra on
+Published 0.9.0 includes standard CPython 3.14 and the modern Redis extra on
 3.14; exact-artifact Phase B evidence is recorded in the release status. No
 free-threaded 3.14t or 3.15 support claim.
 
 !!! note "Functional compatibility is not a security support promise"
     Python 3.8–3.10 and several historical framework versions are EOL. `pip check` verifies dependency metadata, not runtime safety or your tenant isolation.
 
-The published 0.8.0 wheel also supports optional bounded InMemory via
+The published 0.9.0 wheel also supports optional bounded InMemory via
 `InMemoryBackend(max_entries=positive_integer)`; the default remains unbounded.
 See the [InMemory guide](../guides/inmemory.md). Published 0.5.0 did not
 provide this option. The exact TTL boundary from
 [#123](https://github.com/agustin18/fastapi-cache/pull/123) and decode-before-304
 behavior from [#124](https://github.com/agustin18/fastapi-cache/pull/124) are
-included in published 0.8.0 alongside the C2 backend capability/ownership
+included in published 0.9.0 alongside the C2 backend capability/ownership
 contracts and C3 failure policies. Residual C3 limits (#112), hidden tenant
 context (#53) and performance certification (#100) remain open.
 
-## 0.8.0 app scope and failure policies
+## 0.9.0 app scope and failure policies
 
 | Capability | InMemory | Standalone Redis | Custom / Memcached / DynamoDB |
 |---|---|---|---|
