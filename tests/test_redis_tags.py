@@ -42,6 +42,7 @@ def _url() -> str:
         or parsed.username or parsed.password or parsed.query or parsed.fragment
     ):
         pytest.fail("Use disposable loopback Redis DB15")
+    assert url is not None
     return url
 
 
@@ -107,26 +108,32 @@ def test_real_tag_identity_fence_and_raw_operations() -> None:
         await _put(a, other)
         await _put(b, foreign)
         ttl, value, ticket = await b._tag_lookup(k, TAG)
-        assert 0 < ttl <= 60 and value == b"value" and ticket is None
+        assert 0 < ttl <= 60
+        assert value == b"value"
+        assert ticket is None
         assert await b.get(k) == b"value"
         assert (await b.get_with_ttl(k))[1] == b"value"
         _, _, before = await a._tag_lookup(other, TAG, refresh=True)
         _, _, foreign_ticket = await b._tag_lookup(foreign, TAG, refresh=True)
-        assert before is not None and foreign_ticket is not None
+        assert before is not None
+        assert foreign_ticket is not None
         assert await b._tag_invalidate(_scope(k), _ns(k), TAG) == 1
         assert not await a._tag_store(before, b"stale", 60)
         assert await b._tag_store(foreign_ticket, b"new", 60)
         await a._tag_release(before)
         await b._tag_release(foreign_ticket)
-        assert await a.get(k) is None and await a.get(other) == b"value"
-        assert await a.get(foreign) == b"new" and await a.get(plain) == b"ordinary"
+        assert await a.get(k) is None
+        assert await a.get(other) == b"value"
+        assert await a.get(foreign) == b"new"
+        assert await a.get(plain) == b"ordinary"
         assert await b._tag_invalidate(_scope(k), _ns(k), TAG) == 0
         await _put(a, k, value=b"")
         assert (await b._tag_lookup(k, TAG))[1] == b""
         await b.set(k, b"raw", 60)
         assert await a.get(k) == b"raw"
         _, hit, raw_ticket = await a._tag_lookup(k, TAG)
-        assert hit is None and raw_ticket is not None
+        assert hit is None
+        assert raw_ticket is not None
         await a._tag_release(raw_ticket)
         assert await b.clear(key=k) == 1
         assert await b.clear(key=k) == 0
@@ -138,7 +145,8 @@ def test_real_tag_identity_fence_and_raw_operations() -> None:
         await a._tag_release(active)
         assert await b.get(k) == b"value"
         assert await b.clear(namespace=_ns(k)) == 2
-        assert await b.get(k) is None and await b.get(plain) is None
+        assert await b.get(k) is None
+        assert await b.get(plain) is None
         assert await b.get(other) == b"value"
         assert await b.clear(namespace=_scope(other)) == 1
         assert await b.get(foreign) == b"new"
@@ -159,7 +167,8 @@ def test_real_expiry_and_incarnation_loss() -> None:
             await asyncio.sleep(0.005)
         # Subsecond entries must not be served as HTTP hits.
         _, hit, ticket = await a._tag_lookup(key, TAG)
-        assert hit is None and ticket is not None
+        assert hit is None
+        assert ticket is not None
         await a._tag_release(ticket)
         for _ in range(100):
             if await client.pttl(key) == -2:
@@ -177,7 +186,8 @@ def test_real_expiry_and_incarnation_loss() -> None:
         await client.delete(*mod.KEYS)
         assert await b.get(key) is None
         _, hit, new = await b._tag_lookup(key, TAG)
-        assert hit is None and new is not None
+        assert hit is None
+        assert new is not None
         assert new.incarnation != ticket.incarnation
         assert not await a._tag_store(ticket, b"stale", 60)
         assert await b._tag_store(new, b"fresh", 60)
@@ -186,7 +196,7 @@ def test_real_expiry_and_incarnation_loss() -> None:
     asyncio.run(_run(scenario))
 
 
-@pytest.mark.parametrize("fault", ("dirty", "missing", "wrongtype", "nonce", "reverse", "deadline"))
+@pytest.mark.parametrize("fault", ["dirty", "missing", "wrongtype", "nonce", "reverse", "deadline"])
 def test_real_integrity_failure_never_serves_or_reports_success(fault: str) -> None:
     async def scenario(client: Any, a: Any, b: Any) -> None:
         key = _key(a)
@@ -214,7 +224,7 @@ def test_real_integrity_failure_never_serves_or_reports_success(fault: str) -> N
     asyncio.run(_run(scenario))
 
 
-@pytest.mark.parametrize("stage", ("dirty", "index", "payload", "ready"))
+@pytest.mark.parametrize("stage", ["dirty", "index", "payload", "ready"])
 def test_real_script_partial_execution(stage: str) -> None:
     async def scenario(client: Any, a: Any, b: Any) -> None:
         from redis.exceptions import ResponseError
@@ -333,8 +343,10 @@ def test_real_http_fences_k1_vary_auth_and_cleanup() -> None:
             assert await h2.invalidate_tags("products") == 0
             resume.set()
             result = await task
-            assert result.status_code == 200 and result.json() == 1
-            assert "ETag" not in result.headers and "no-store" in result.headers["Cache-Control"]
+            assert result.status_code == 200
+            assert result.json() == 1
+            assert "ETag" not in result.headers
+            assert "no-store" in result.headers["Cache-Control"]
             result = await http.get("/value")
             assert result.headers["X-FastAPI-Cache"] == "MISS"
             hit = await http.get("/value", headers={"If-None-Match": result.headers["ETag"]})
@@ -389,9 +401,9 @@ def test_opt_in_validation_and_reply_guards() -> None:
             for reply in (None, [0], [-2, None], [0, "bad"]):
                 with pytest.raises(RuntimeError, match="reply"):
                     mod._read(reply)
-            for reply in (None, -1, 2):
+            for count_reply in (None, -1, 2):
                 with pytest.raises(RuntimeError, match="reply"):
-                    mod._RedisTags._count(reply, 1)
+                    mod._RedisTags._count(count_reply, 1)
         finally:
             await client.aclose()
 
@@ -423,7 +435,8 @@ def test_real_http_cancellation_and_degraded_read() -> None:
             resume.set()
             await client.hset(ROOT + ":control", "health", "dirty")
             result = await http.get("/value", headers={"If-None-Match": "*"})
-            assert result.status_code == 200 and result.json() == 1
+            assert result.status_code == 200
+            assert result.json() == 1
             assert "ETag" not in result.headers
             assert "no-store" in result.headers["Cache-Control"]
         await handle.aclose()
@@ -509,8 +522,8 @@ def test_lookup_reply_validation(monkeypatch: pytest.MonkeyPatch) -> None:
         try:
             backend = backend_cls(client, enable_tags=True)
             for reply in (None, [0, None], [0, None, b"bad"], [1, b"x", b"a" * 32]):
-                async def answer(*args: Any, **kwargs: Any) -> Any:
-                    return reply
+                async def answer(*args: Any, _reply: Any = reply, **kwargs: Any) -> Any:
+                    return _reply
                 with monkeypatch.context() as patch:
                     patch.setattr(backend._tags, "_call", answer)
                     with pytest.raises(RuntimeError, match="reply"):
@@ -565,7 +578,7 @@ asyncio.run(main())
     asyncio.run(_run(scenario))
 
 
-@pytest.mark.parametrize("stage", ("before-dirty", "bootstrap", "expiry"))
+@pytest.mark.parametrize("stage", ["before-dirty", "bootstrap", "expiry"])
 def test_real_bootstrap_and_deadline_failure(stage: str) -> None:
     async def scenario(client: Any, a: Any, b: Any) -> None:
         from redis.exceptions import ResponseError
@@ -629,7 +642,8 @@ def test_real_empty_family_expiration_and_new_incarnation() -> None:
             await asyncio.sleep(0.02)
         assert not await client.exists(*KEYS)
         _, _, second = await b._tag_lookup(key, TAG)
-        assert second is not None and second.incarnation != first.incarnation
+        assert second is not None
+        assert second.incarnation != first.incarnation
         assert not await a._tag_store(first, b"old", 60)
         assert await b._tag_store(second, b"new", 60)
 

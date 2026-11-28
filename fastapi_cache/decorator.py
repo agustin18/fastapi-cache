@@ -653,7 +653,7 @@ def cache(
                 policy.strict_read or policy.conservative_write or policy.recover_json
             )
             strict_failure = False
-            ticket: Optional[Union[_TagTicket, "_RedisTicket"]] = None
+            ticket: Optional[Union[_TagTicket, _RedisTicket]] = None
             try:
                 if tag_backend is None:
                     ttl, cached = await backend.get_with_ttl(cache_key)
