@@ -26,7 +26,10 @@ standalone primary, noeviction, exact DB, RESP2 and stable run_id.
 Send a single EVAL using send_command(check_health=False) and read_response;
 do not use Redis.execute_command or retry wrappers. The borrowed pool
 remains open. On failure disconnect the leased connection without waiting
-for peer shutdown and release it; no replay. Server errors, disconnect,
+for peer shutdown and release it; if disconnect itself fails, quarantine
+the exact connection (remove it from the pinned pool without reuse),
+attempt socket abort, preserve original error and log sanitized failure.
+No replay. Server errors, disconnect,
 timeout and cancellation propagate. A lost response can mean committed.
 Preflight cannot defend against a privileged administrator racing commands.
 Per-operation qualification adds round trips; V1b must measure this cost.

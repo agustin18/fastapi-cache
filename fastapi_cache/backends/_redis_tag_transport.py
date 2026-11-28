@@ -5,6 +5,7 @@ and connection behavior is part of the single-attempt proof.
 """
 
 import asyncio
+import logging
 import math
 import re
 from typing import Any, Dict, Optional, Sequence, Union
@@ -13,6 +14,8 @@ import redis
 from redis.asyncio.client import Redis
 from redis.asyncio.connection import Connection, ConnectionPool
 from redis.exceptions import ConnectionError
+
+logger = logging.getLogger(__name__)
 
 _QUALIFIED_CLIENT = "5.2.1"
 _RUN_ID = re.compile(rb"[0-9a-f]{40}")
@@ -133,16 +136,29 @@ class _RedisTagTransport:
         # Acquire ownership before the first await. The pinned concrete pool
         # checkout/release bookkeeping is synchronous within its coroutines.
         conn = self._pool.get_available_connection()
+        quarantined = False
         try:
             await self._pool.ensure_connection(conn)
             await self._qualify(conn)
             return await self._command(conn, "EVAL", script, len(keys), *keys, *args)
         except BaseException:
             # An unread/partial reply cannot be handed to another borrower.
-            # nowait=True avoids awaiting peer shutdown. Preserve the
-            # original error/cancellation under the qualified normal
-            # disconnect path (cleanup errors are a separate failure).
-            await conn.disconnect(nowait=True)
+            # nowait=True avoids awaiting peer shutdown. If disconnect
+            # itself fails, remove this exact connection from the pinned
+            # pool rather than returning a potentially unread response.
+            try:
+                await conn.disconnect(nowait=True)
+            except BaseException:
+                quarantined = True
+                self._pool._in_use_connections.discard(conn)
+                try:
+                    writer = conn._writer
+                    if writer is not None:
+                        writer.transport.abort()
+                except Exception:
+                    logger.warning("Redis tag connection abort failed")
+                logger.warning("Redis tag connection quarantined")
             raise
         finally:
-            await self._pool.release(conn)
+            if not quarantined:
+                await self._pool.release(conn)

@@ -133,6 +133,7 @@ async def _exercise(mode: str, upstream: Optional[str] = None) -> None:
 
     wire = _Wire(upstream)
     server = await asyncio.start_server(wire.connect, "127.0.0.1", 0)
+    assert server.sockets is not None
     port = server.sockets[0].getsockname()[1]
     client = Redis(host="127.0.0.1", port=port, socket_timeout=1.0,
                    retry=Retry(NoBackoff(), 3), retry_on_error=[RedisConnectionError, RedisTimeoutError],
@@ -250,6 +251,7 @@ def test_server_rejected_before_eval(field: str, bad: bytes) -> None:
         wire = _Wire()
         setattr(wire, field, bad)
         server = await asyncio.start_server(wire.connect, "127.0.0.1", 0)
+        assert server.sockets is not None
         client = Redis(host="127.0.0.1", port=server.sockets[0].getsockname()[1], socket_timeout=1)
         try:
             transport = mod._RedisTagTransport(client)
@@ -276,6 +278,7 @@ def test_identity_change_and_loop_rejected() -> None:
         nonlocal transport
         wire = _Wire()
         server = await asyncio.start_server(wire.connect, "127.0.0.1", 0)
+        assert server.sockets is not None
         client = Redis(host="127.0.0.1", port=server.sockets[0].getsockname()[1], socket_timeout=1)
         try:
             transport = mod._RedisTagTransport(client)
@@ -325,3 +328,48 @@ def test_invalid_response_and_connection_checks() -> None:
             await client.aclose()
 
     asyncio.run(verify())
+
+
+def test_failed_disconnect_quarantines_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    mod = _imports()
+    from redis.asyncio import Redis
+    from redis.asyncio.connection import Connection
+
+    async def verify(abort_fails: bool) -> None:
+        wire = _Wire()
+        wire.role = b"slave"
+        server = await asyncio.start_server(wire.connect, "127.0.0.1", 0)
+        assert server.sockets is not None
+        client = Redis(host="127.0.0.1", port=server.sockets[0].getsockname()[1], socket_timeout=1)
+        original = Connection.disconnect
+        connections: List[Any] = []
+
+        async def failed_disconnect(conn: Any, *args: Any, **kwargs: Any) -> None:
+            connections.append(conn)
+            if abort_fails:
+                def abort() -> None:
+                    raise RuntimeError("synthetic abort failure")
+                monkeypatch.setattr(conn._writer.transport, "abort", abort)
+            raise RuntimeError("synthetic disconnect failure")
+
+        try:
+            transport = mod._RedisTagTransport(client)
+            with monkeypatch.context() as patch:
+                patch.setattr(Connection, "disconnect", failed_disconnect)
+                with pytest.raises(mod._RedisTagConfigurationError, match="Unsupported Redis tag server"):
+                    await transport.eval_once("return 1", [], [])
+            assert wire.evals == 0
+            assert not client.connection_pool._in_use_connections
+            assert not client.connection_pool._available_connections
+            assert len(connections) == 1
+            await original(connections[0], nowait=True)
+            wire.role = b"master"
+            assert await transport.eval_once("return 1", [], []) == 1
+        finally:
+            await client.aclose()
+            server.close()
+            await server.wait_closed()
+            await wire.close()
+
+    asyncio.run(verify(False))
+    asyncio.run(verify(True))
