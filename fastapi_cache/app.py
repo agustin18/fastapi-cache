@@ -6,15 +6,17 @@ import math
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Iterator, Optional, Type
+from typing import Iterator, Optional, Tuple, Type
 
 from starlette.applications import Starlette
 from starlette.requests import Request
 
 from fastapi_cache._backend_contract import Capability, backend_capabilities
+from fastapi_cache.backends.inmemory import InMemoryBackend, _TagLoopError
 from fastapi_cache.coder import Coder, JsonCoder
 from fastapi_cache.failure import CacheFailurePolicy
 from fastapi_cache.key_builder import default_key_builder
+from fastapi_cache.tags import normalize_tags, tagged_digest
 from fastapi_cache.types import Backend, KeyBuilder
 
 _ROOT = "__fastapi_cache_app_v1__"
@@ -46,10 +48,29 @@ def _scope_prefix(scope_id: str) -> str:
     return f"{_ROOT}:{scope_id}"
 
 
-def _physical_key(config: "CacheConfig", namespace: str, logical_key: str) -> str:
+def _physical_key(
+    config: "CacheConfig", namespace: str, logical_key: str,
+    tags: Tuple[str, ...] = (),
+) -> str:
     if not logical_key:
         raise CacheScopeError("Invalid logical cache key")
-    return f"{_scope_prefix(config.scope_id)}:{_hash_text(namespace)}:{_hash_text(logical_key)}"
+    if tags:
+        _text_bytes(logical_key)
+        digest = tagged_digest(logical_key, tags)
+    else:
+        digest = _hash_text(logical_key)
+    return f"{_scope_prefix(config.scope_id)}:{_hash_text(namespace)}:{digest}"
+
+
+def _require_tag_backend(config: "CacheConfig") -> InMemoryBackend:
+    backend = config.backend
+    if type(backend) is not InMemoryBackend or backend.max_entries is None:
+        raise CacheScopeError("Tags require an exact bounded InMemory backend")
+    try:
+        backend._bind_tag_loop()
+    except _TagLoopError:
+        raise CacheScopeError("Tagged backend belongs to another event loop") from None
+    return backend
 
 
 @dataclass(frozen=True, init=False, repr=False)
@@ -204,6 +225,21 @@ class CacheHandle:
                 raise asyncio.TimeoutError("Cache drain timed out")
         if self._binding_lost:
             raise CacheScopeError("Cache app binding is unavailable")
+
+    async def invalidate_tags(self, *tags: str, namespace: str = "") -> int:
+        """Invalidate the union of literal tags in one exact app namespace."""
+        normalized = normalize_tags(tags)
+        if not normalized:
+            raise ValueError("At least one tag is required")
+        if type(namespace) is not str:
+            raise CacheScopeError("Invalid tag namespace")
+        namespace_digest = _hash_text(namespace)
+        with self._lease() as config:
+            backend = _require_tag_backend(config)
+            scope = _scope_prefix(config.scope_id)
+            return await backend._tag_invalidate(
+                scope, f"{scope}:{namespace_digest}", normalized,
+            )
 
     async def clear(
         self, *, namespace: Optional[str] = None, key: Optional[str] = None

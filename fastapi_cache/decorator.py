@@ -2,6 +2,7 @@ import hashlib
 import logging
 import re
 import sys
+from contextlib import ExitStack
 from functools import wraps
 from inspect import Parameter, Signature, isawaitable, iscoroutinefunction
 from typing import (
@@ -39,7 +40,8 @@ from fastapi_cache import (
     CacheScopeError,
     FastAPICache,
 )
-from fastapi_cache.app import _physical_key, _resolve_handle, _text_bytes
+from fastapi_cache.app import _physical_key, _require_tag_backend, _resolve_handle, _text_bytes
+from fastapi_cache.backends.inmemory import InMemoryBackend, _TagTicket
 from fastapi_cache.coder import (
     Coder,
     JsonCoder,
@@ -50,6 +52,7 @@ from fastapi_cache.coder import (
 from fastapi_cache.failure import CacheBackendReadError, _read_error_category
 from fastapi_cache.key_builder import default_key_builder
 from fastapi_cache.key_filter import filtered_key, validate_exclusions
+from fastapi_cache.tags import normalize_tags, validate_tag_ttl
 from fastapi_cache.types import KeyBuilder
 
 logger: logging.Logger = logging.getLogger(__name__)
@@ -409,6 +412,7 @@ def cache(
     scope: str = "legacy",
     handle: Optional[CacheHandle] = None,
     exclude_params: Optional[Sequence[str]] = None,
+    tags: Optional[Sequence[str]] = None,
 ) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[Union[R, Response]]]]:
     """
     cache all function
@@ -430,6 +434,9 @@ def cache(
         service Depends parameters only. Callers must ensure the dependency
         cannot influence identity, authorization or response content.
 
+    :param tags: opt-in static literal tags, app scope and bounded InMemory only.
+        Positive effective TTL required; no automatic tenant isolation.
+
     :return:
     """
 
@@ -440,6 +447,14 @@ def cache(
     app_scoped = scope == "app" or handle is not None
     if app_scoped:
         _text_bytes(namespace)
+    normalized_tags = normalize_tags(tags)
+    if normalized_tags:
+        if not app_scoped:
+            raise CacheScopeError("Tags require application cache scope")
+        if type(namespace) is not str:
+            raise CacheScopeError("Invalid tag namespace")
+        if expire is not None:
+            validate_tag_ttl(expire)
     normalized_vary_headers = _normalize_vary_headers(vary_headers)
     if isinstance(exclude_params, (str, bytes)):
         raise TypeError("exclude_params must be a sequence of parameter names")
@@ -476,7 +491,9 @@ def cache(
         return_type = get_typed_return_annotation(func)
 
         async def invoke(
-            config: Optional[CacheConfig], /, *args: P.args, **kwargs: P.kwargs
+            config: Optional[CacheConfig], cleanup: Optional[ExitStack],
+            tag_backend: Optional[InMemoryBackend], tag_expire: int,
+            /, *args: P.args, **kwargs: P.kwargs
         ) -> Union[R, Response]:
             async def ensure_async_func(*args: P.args, **kwargs: P.kwargs) -> R:
                 """Run cached sync functions in thread pool just like FastAPI."""
@@ -534,7 +551,7 @@ def cache(
             # requests to an opt-in endpoint may share its URL with private ones.
             private_http_cache = request is not None and cache_authenticated_enabled
             effective_coder = coder or (config.coder if config is not None else FastAPICache.get_coder())
-            effective_expire = expire or (config.expire if config is not None else FastAPICache.get_expire())
+            effective_expire = tag_expire if tag_backend is not None else (expire or (config.expire if config is not None else FastAPICache.get_expire()))
             effective_key_builder = key_builder or (config.key_builder if config is not None else FastAPICache.get_key_builder())
             if (
                 has_auth_headers
@@ -619,15 +636,25 @@ def cache(
                 cache_key = f"{prefix}:{namespace}:vary-v1:{digest}"
 
             if config is not None:
-                cache_key = _physical_key(config, namespace, cache_key)
+                cache_key = _physical_key(config, namespace, cache_key, normalized_tags)
 
             policy = config.failure_policy if config is not None else None
             policy_enabled = policy is not None and (
                 policy.strict_read or policy.conservative_write or policy.recover_json
             )
             strict_failure = False
+            ticket: Optional[_TagTicket] = None
             try:
-                ttl, cached = await backend.get_with_ttl(cache_key)
+                if tag_backend is None:
+                    ttl, cached = await backend.get_with_ttl(cache_key)
+                else:
+                    ttl, cached, ticket = await tag_backend._tag_lookup(
+                        cache_key, normalized_tags, refresh="no-cache" in request_cache_control,
+                    )
+                    if ticket is not None:
+                        # Tagged invoke always owns an ExitStack, unwound
+                        # before the handle lease, including cancellation.
+                        cast(ExitStack, cleanup).callback(tag_backend._tag_release, ticket)
             except Exception as exc:
                 if policy_enabled:
                     category = _read_error_category(backend, exc)
@@ -678,6 +705,12 @@ def cache(
                 cached is None or "no-cache" in request_cache_control
             ):  # miss or request revalidation
                 result = await ensure_async_func(*args, **kwargs)
+                if tag_backend is not None and ticket is None:
+                    _degraded_response(
+                        result, response, cache_status_header,
+                        private_http_cache, normalized_vary_headers,
+                    )
+                    return result
                 if isinstance(result, Response) and result.status_code >= 400:
                     return result
                 if _response_cache_bypass(result, normalized_vary_headers):
@@ -696,7 +729,14 @@ def cache(
                 to_cache = effective_coder.encode(result)
 
                 try:
-                    await backend.set(cache_key, to_cache, effective_expire)
+                    if tag_backend is None:
+                        await backend.set(cache_key, to_cache, effective_expire)
+                    elif not await tag_backend._tag_store(cast(_TagTicket, ticket), to_cache, tag_expire):
+                        _degraded_response(
+                            result, response, cache_status_header,
+                            private_http_cache, normalized_vary_headers,
+                        )
+                        return result
                 except Exception as exc:
                     if policy_enabled:
                         logger.warning("Cache write failed (%s)", _read_error_category(backend, exc))
@@ -709,7 +749,7 @@ def cache(
                             namespace if config is None else "<app-scoped>",
                             type(exc).__name__,
                         )
-                    if policy is not None and policy.conservative_write:
+                    if tag_backend is not None or (policy is not None and policy.conservative_write):
                         _degraded_response(
                             result, response, cache_status_header,
                             private_http_cache, normalized_vary_headers,
@@ -782,11 +822,16 @@ def cache(
         @wraps(func)
         async def inner(*args: P.args, **kwargs: P.kwargs) -> Union[R, Response]:
             if not app_scoped:
-                return await invoke(None, *args, **kwargs)
+                return await invoke(None, None, None, 0, *args, **kwargs)
             request: Optional[Request] = kwargs.get(request_param.name)  # type: ignore[assignment]
             selected = _resolve_handle(request, handle)
             with selected._lease() as config:
-                return await invoke(config, *args, **kwargs)
+                if not normalized_tags:
+                    return await invoke(config, None, None, 0, *args, **kwargs)
+                tag_expire = validate_tag_ttl(expire if expire is not None else config.expire)
+                tag_backend = _require_tag_backend(config)
+                with ExitStack() as cleanup:
+                    return await invoke(config, cleanup, tag_backend, tag_expire, *args, **kwargs)
 
         # FastAPI's get_typed_signature omits the return annotation. Enabling
         # inference can make previously valid annotations (e.g. Union[Response,

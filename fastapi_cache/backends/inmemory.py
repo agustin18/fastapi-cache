@@ -6,10 +6,13 @@ Bounded writes use an indexed min-heap for expiry and an OrderedDict
 for recency: O(log capacity), no full-store scans on ordinary writes.
 """
 
+import asyncio
 import time
 from asyncio import Lock
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Dict, List, Optional, OrderedDict, Set, Tuple
+from threading import Lock as ThreadLock
+from typing import AsyncIterator, Dict, List, Optional, OrderedDict, Set, Tuple
 
 from fastapi_cache.types import Backend
 
@@ -107,6 +110,10 @@ class _TagTicket:
     valid: bool = True
 
 
+class _TagLoopError(RuntimeError):
+    """Tagged storage is permanently bound to one event loop."""
+
+
 class InMemoryBackend(Backend):
     def __init__(self, *, max_entries: Optional[int] = None) -> None:
         if max_entries is not None and (
@@ -129,6 +136,9 @@ class InMemoryBackend(Backend):
         self._tags_by_key: Dict[str, Tuple[str, ...]] = {}
         self._keys_by_tag: Dict[Tuple[str, str], Set[str]] = {}
         self._tag_tickets: Set[_TagTicket] = set()
+        self._tag_loop: Optional[asyncio.AbstractEventLoop] = None
+        self._loop_guard = ThreadLock()
+        self._active_loops: Dict[asyncio.AbstractEventLoop, int] = {}
 
     @property
     def max_entries(self) -> Optional[int]:
@@ -139,6 +149,41 @@ class InMemoryBackend(Backend):
         if self._lock is None:
             self._lock = Lock()
         return self._lock
+
+    def _bind_tag_loop(self) -> None:
+        self._require_tag_capacity()
+        loop = asyncio.get_running_loop()
+        with self._loop_guard:
+            if (
+                self._tag_loop is not None and self._tag_loop is not loop
+            ) or any(active is not loop for active in self._active_loops):
+                raise _TagLoopError("Tagged backend belongs to another event loop")
+            self._tag_loop = loop
+
+    @asynccontextmanager
+    async def _operation(self) -> AsyncIterator[None]:
+        # Unbounded legacy stores cannot enable tags. Keep their original
+        # lock path; bounded stores track admission even before opt-in so
+        # first binding cannot race a pending operation on another loop.
+        if self.max_entries is None:
+            async with self._get_lock():
+                yield
+            return
+        loop = asyncio.get_running_loop()
+        with self._loop_guard:
+            if self._tag_loop is not None and self._tag_loop is not loop:
+                raise _TagLoopError("Tagged backend belongs to another event loop")
+            self._active_loops[loop] = self._active_loops.get(loop, 0) + 1
+        try:
+            async with self._get_lock():
+                yield
+        finally:
+            with self._loop_guard:
+                remaining = self._active_loops[loop] - 1
+                if remaining:
+                    self._active_loops[loop] = remaining
+                else:
+                    del self._active_loops[loop]
 
     @property
     def _now(self) -> int:
@@ -176,7 +221,7 @@ class InMemoryBackend(Backend):
         return None
 
     async def get_with_ttl(self, key: str) -> Tuple[int, Optional[bytes]]:
-        async with self._get_lock():
+        async with self._operation():
             v = self._get(key)
             if v:
                 if v.ttl_ts is None:
@@ -185,7 +230,7 @@ class InMemoryBackend(Backend):
             return 0, None
 
     async def get(self, key: str) -> Optional[bytes]:
-        async with self._get_lock():
+        async with self._operation():
             v = self._get(key)
             if v:
                 return v.data
@@ -219,7 +264,7 @@ class InMemoryBackend(Backend):
             self._expiry_index.update(key, ttl_ts)
 
     async def set(self, key: str, value: bytes, expire: Optional[int] = None) -> None:
-        async with self._get_lock():
+        async with self._operation():
             now = self._now
             self._set_locked(key, value, expire, now, self._capacity_victim(key, now))
 
@@ -236,10 +281,10 @@ class InMemoryBackend(Backend):
         A HIT has no ticket. A miss without a ticket must compute uncached.
         Forced refresh admits a new writer even when a live value exists.
         """
-        self._require_tag_capacity()
+        self._bind_tag_loop()
         if not 1 <= len(tags) <= 8:
             raise ValueError("Invalid tag count")
-        async with self._get_lock():
+        async with self._operation():
             if not refresh and self._tags_by_key.get(key) == tags:
                 value = self._get(key)
                 if value is not None and value.ttl_ts is not None:
@@ -257,6 +302,8 @@ class InMemoryBackend(Backend):
         # Called in finally on the owning event loop. No await: repeated
         # cancellation cannot interrupt cleanup. Every locked mutation is
         # synchronous on that loop, so release cannot interleave with one.
+        if self._tag_loop is not asyncio.get_running_loop():
+            raise _TagLoopError("Tagged backend belongs to another event loop")
         self._tag_tickets.discard(ticket)
 
     def _register_tags(self, key: str, tags: Tuple[str, ...]) -> None:
@@ -266,10 +313,11 @@ class InMemoryBackend(Backend):
             self._keys_by_tag.setdefault((namespace, tag), set()).add(key)
 
     async def _tag_store(self, ticket: _TagTicket, value: bytes, expire: int) -> bool:
+        self._bind_tag_loop()
         cap = self._require_tag_capacity()
         if type(expire) is not int or expire <= 0:
             raise ValueError("Tags require a positive integer TTL")
-        async with self._get_lock():
+        async with self._operation():
             if ticket not in self._tag_tickets or not ticket.valid:
                 return False
             key = ticket.key
@@ -297,10 +345,10 @@ class InMemoryBackend(Backend):
     async def _tag_invalidate(
         self, scope: str, namespace: str, tags: Tuple[str, ...]
     ) -> int:
-        self._require_tag_capacity()
+        self._bind_tag_loop()
         if namespace.rsplit(":", 1)[0] != scope or not 1 <= len(tags) <= 8:
             raise ValueError("Invalid tag invalidation boundary")
-        async with self._get_lock():
+        async with self._operation():
             for ticket in self._tag_tickets:
                 if ticket.scope == scope:
                     ticket.valid = False
@@ -333,7 +381,7 @@ class InMemoryBackend(Backend):
 
     async def clear(self, namespace: Optional[str] = None, key: Optional[str] = None) -> int:
         count = 0
-        async with self._get_lock():
+        async with self._operation():
             self._fence_clear(namespace, key)
             if namespace:
                 boundary = namespace + ":"
