@@ -18,11 +18,11 @@ routes or arbitrary external writers. Initial server qualification: Redis
 7.4.x, primary, binary responses, noeviction, stable database and server
 identity. No new mandatory dependency. Qualify client versions separately
 from existing ordinary Redis support; 5.2.1 is the first target (available
-on supported Python). Expand only with actual client-matrix proof; reject
-unqualified versions/configuration before tagged operations, without I/O
-to unqualified servers. Server-side checks at explicit first-use validation
-may require INFO and CONFIG GET maxmemory-policy; denied/mismatched
-configuration fails closed. Recheck on reconnect; changing policy or
+on supported Python). Expand only with actual client-matrix proof. Reject unsupported local
+client types, versions and settings before network I/O. Read-only
+server-side checks at explicit first-use validation (INFO and CONFIG GET
+maxmemory-policy) determine server eligibility before any tagged mutation;
+denied/mismatched configuration fails closed. Recheck on reconnect; changing policy or
 topology while serving is unsupported. A check is not protection against
 a privileged administrator racing commands.
 
@@ -139,10 +139,16 @@ Every mutating script:
 2. Set control health dirty before the first other mutation. Bootstrap
    writes dirty control with a bounded deadline before any other state.
    If the marker cannot be set, do not mutate anything else.
-3. Apply planned removals/registrations, update counters and metadata
-   expiry deadlines. Write payload only after its record/index is ready
-   (or delete old payload before changing old membership). Never clear
-   dirty before all relevant postconditions hold.
+3. Extend the dirty control deadline to cover every planned value/ticket
+   deadline plus grace before any new payload or ticket exists. Establish
+   the common deadline on all family structures (including new keys)
+   before publishing a new payload. Never shorten deadlines mid-script.
+   If extension fails, leave dirty and do not publish the new payload.
+   Apply planned removals/registrations and update counters. Write payload
+   only after its record/index and deadlines are ready (or delete old
+   payload before changing old membership). Never clear dirty before all
+   relevant postconditions hold. A dirty marker must not expire before
+   any payload or ticket potentially published by the failed mutation.
 4. Set ready last. A failed script leaves dirty, so tagged operations
    reject/bypass and explicit invalidation/clear raises; no silent read of
    partially registered values. If marker exists but other family keys
