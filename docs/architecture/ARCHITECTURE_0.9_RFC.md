@@ -1,6 +1,6 @@
 # RFC: 0.9.0 safe key filtering and tag invalidation
 
-**Status: K1 merged (#159), T0 accepted (#161); T1/T2 implementation pending, not released.** Baseline: published
+**Status: K1 merged (#159), T0 accepted (#161), T1a internal primitives merged (#164); T1b/T2 pending, not released.** Baseline: published
 0.8.0 (92380fa915ab16837a12bf9634838aae14c315a4), planning base
 d6d780cb93e6c74912db90274d9a69ddacdb9e73. Refs #95, #49, #97, #53, #100, #111, #112.
 
@@ -45,8 +45,9 @@ generated endpoints, Vary/app isolation, sync/async and Python 3.8–3.14.
 ## T0/T1/T2 — accepted local contract; Redis design pending
 
 [T0 accepted contract](TAG_INVALIDATION_T0.md) was merged in #161.
-T1 implements bounded InMemory, app-scoped literal tags, exact reverse
-membership, OR/live counts and scope-wide stale-write fencing. T2
+T1a implements private bounded InMemory indexes, exact reverse membership,
+OR/live counts and scope-wide stale-write fencing; T1b adds public validation,
+key composition, lifecycle and HTTP integration. T2
 remains contingent on a separately reviewed Redis protocol, including
 atomic registration, bounded metadata cleanup and unknown commit.
 Never use global flush, unbounded hot-path scans or cross-app tag matching.

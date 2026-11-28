@@ -1,6 +1,6 @@
 # T0 — accepted tagged invalidation contract (0.9.0)
 
-**ACCEPTED — merged #161 (`40036cb`); T1 implementation pending.**
+**ACCEPTED — merged #161 (`40036cb`); T1a internal primitives merged #164, T1b public integration pending.**
 T2 requires separate protocol review; nothing here is published.
 Refs #97, #95, #53, #100, #111, #112. Base `c5e8229787e38564d718a0e193613daa2ece687b`.
 Published 0.8.0 remains immutable. K1 (#159) and CI separation (#160)
@@ -190,6 +190,6 @@ SCAN on a hot path. Do not alter legacy Redis key bytes or clear behavior.
 
 The T0 review accepted API spelling, app-only bounded-local T1, OR semantics, live
 counts, tag-set key isolation, scope-wide fence and explicit bounds for
-runtime implementation. T1 still requires independent implementation review. T2 remains contingent on a separately reviewed
+runtime implementation. T1a is merged internally; T1b and T2 still require independent implementation review. T2 remains contingent on a separately reviewed
 Redis protocol for atomicity, expiry, memory, errors and rollback.
 No claim that this accepted design is a release signoff. #97 stays open.
