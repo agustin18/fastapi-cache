@@ -89,6 +89,13 @@ def test_dynamodb_backend_round_trips_over_local_http_transport(
             ttl, value = await backend.get_with_ttl("app:key")
             assert ttl == -1
             assert value == b"cached-value"
+            for expire in (0, -1):
+                await backend.set("app:expired", b"expired", expire=expire)
+                assert "app:expired" in server.items
+                assert await backend.get("app:expired") is None
+                assert await backend.get_with_ttl("app:expired") == (0, None)
+            await backend.set("app:expired", b"fresh")
+            assert await backend.get("app:expired") == b"fresh"
         finally:
             await backend.close()
 

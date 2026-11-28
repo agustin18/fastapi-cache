@@ -89,3 +89,16 @@ Redis Cluster, Sentinel, TLS, failover and all-provider parity remain
 NOT RUN, outside C2. #45 and #102 remain separate; keep broad #111 open
 until residual scope is independently dispositioned. #112 owns policy
 changes; #53/#100 final privacy/performance and release gates remain.
+
+
+## Development follow-up — #45 TTL correction (not published)
+
+The proposed follow-up makes experimental DynamoDB direct `get()` use
+the same single GetItem/expiry check as `get_with_ttl()`. Only None
+persists; explicit zero/negative TTL is expired. Integer epoch seconds
+avoid local wall-clock/DST arithmetic. Expired physical items may remain
+until AWS TTL deletion; no client-side delete, no consistent-read or
+transaction guarantee. Existing optional unit and loopback HTTP protocol
+tests cover the change; the loopback server is not AWS or DynamoDB Local.
+The adapter remains experimental, clear unsupported, lifecycle/close
+still unresolved under #45. No changes to published C2 evidence.
