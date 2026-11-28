@@ -1,7 +1,7 @@
 # T1b — local public tag integration (unpublished candidate)
 
 Refs #97, #95, #53, #100, #111, #112. Implements the accepted T0 local
-contract and merged T1a; subject to independent audit. No Redis tags.
+contract and merged T1a; merged in #165 (7747f4b), unpublished. No Redis tags.
 
 - `cache(tags=None)` and empty sequences preserve existing key bytes and
   behavior. Nonempty sequences are normalized once, exact lowercase ASCII

@@ -76,9 +76,10 @@ third-party security certification or hosted-docs requirement applies.
 K1 (#159) and CI separation (#160) are merged in development source, not
 published as 0.9.0. [T0 tags contract](docs/architecture/TAG_INVALIDATION_T0.md) accepted and
 merged in [#161](https://github.com/agustin18/fastapi-cache/pull/161).
-Next: T1b public integration after T1a private InMemory primitives
-(#164), T2 separately qualified standalone Redis, V1 installed integration and
-release review. Keep #49/#97 open through publication.
+T1a private InMemory primitives (#164) and T1b public integration (#165)
+are merged in development. Next: [T2a Redis protocol review](docs/architecture/TAG_INVALIDATION_T2A.md)
+and V1a installed local evidence in parallel, then T2b implementation after
+protocol acceptance, V1b integrated qualification and release review. Keep #49/#97 open through publication.
 Experimental DynamoDB TTL correction [#162](https://github.com/agustin18/fastapi-cache/pull/162)
 is merged in development; #45 remains open for lifecycle, unsupported clear
 and real-service evidence. No capability promotion.
