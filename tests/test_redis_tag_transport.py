@@ -179,12 +179,12 @@ async def _exercise(mode: str, upstream: Optional[str] = None) -> None:
         await wire.close()
 
 
-@pytest.mark.parametrize("mode", ("ok", "drop", "timeout", "cancel"))
+@pytest.mark.parametrize("mode", ["ok", "drop", "timeout", "cancel"])
 def test_single_attempt_wire(mode: str) -> None:
     asyncio.run(_exercise(mode))
 
 
-@pytest.mark.parametrize("mode", ("ok", "drop", "timeout", "cancel"))
+@pytest.mark.parametrize("mode", ["ok", "drop", "timeout", "cancel"])
 def test_single_attempt_real_redis(mode: str) -> None:
     _imports()
     url = os.environ.get("T2B_REDIS_URL")
@@ -239,10 +239,10 @@ def test_local_qualification_and_changed_configuration(monkeypatch: pytest.Monke
     asyncio.run(verify())
 
 
-@pytest.mark.parametrize("field,bad", (
+@pytest.mark.parametrize(("field", "bad"), [
     ("version", b"7.2.0"), ("server_mode", b"cluster"), ("role", b"slave"),
     ("policy", b"allkeys-lru"), ("db", b"1"), ("resp", b"3"), ("run_id", b"invalid"),
-))
+])
 def test_server_rejected_before_eval(field: str, bad: bytes) -> None:
     mod = _imports()
     from redis.asyncio import Redis
