@@ -1,0 +1,390 @@
+"""Real Redis 7.4 T2b qualification; isolated disposable loopback DB15."""
+
+import asyncio
+import os
+from typing import Any, Dict
+from urllib.parse import urlsplit
+
+import httpx
+import pytest
+from fastapi import Depends, FastAPI
+from starlette.requests import Request
+
+from fastapi_cache import CacheConfig, CacheHandle
+from fastapi_cache.app import _physical_key
+from fastapi_cache.decorator import cache
+
+ROOT = "__fastapi_cache_tags_v1__"
+APP = "__fastapi_cache_app_v1__:t2b"
+TAG = ("products", "stock")
+
+
+def _modules() -> Any:
+    redis = pytest.importorskip("redis")
+    if redis.__version__ != "5.2.1":
+        pytest.skip("Requires exact qualified redis-py 5.2.1")
+    from fastapi_cache.backends import _redis_tags
+    from fastapi_cache.backends.redis import RedisBackend
+    return redis, _redis_tags, RedisBackend
+
+
+def _url() -> str:
+    url = os.environ.get("T2B_TAGS_URL")
+    if not url:
+        if os.environ.get("REQUIRE_TAG_TRANSPORT") == "1":
+            pytest.fail("T2B_TAGS_URL required")
+        pytest.skip("Dedicated Redis tag service not configured")
+    parsed = urlsplit(url)
+    if (
+        parsed.scheme != "redis" or parsed.hostname != "127.0.0.1"
+        or parsed.port is None or parsed.path != "/15"
+        or parsed.username or parsed.password or parsed.query or parsed.fragment
+    ):
+        pytest.fail("Use disposable loopback Redis DB15")
+    return url
+
+
+async def _clean(client: Any) -> None:
+    # Only keys owned by this suite; never flush any database.
+    for pattern in (ROOT + ":*", APP + "*", "t2b-raw:*"):
+        keys = [key async for key in client.scan_iter(match=pattern)]
+        if keys:
+            await client.delete(*keys)
+
+
+def _key(backend: Any, logical: str = "one", namespace: str = "catalog",
+         scope: str = "t2b", tags: Any = TAG) -> str:
+    return _physical_key(CacheConfig(backend, scope_id=scope), namespace, logical, tags)
+
+
+async def _put(backend: Any, key: str, tags: Any = TAG, value: bytes = b"value", expire: int = 60) -> None:
+    _, _, ticket = await backend._tag_lookup(key, tags, refresh=True)
+    assert ticket is not None
+    try:
+        assert await backend._tag_store(ticket, value, expire)
+    finally:
+        await backend._tag_release(ticket)
+
+
+def _scope(key: str) -> str:
+    return key.rsplit(":", 2)[0]
+
+
+def _ns(key: str) -> str:
+    return key.rsplit(":", 1)[0]
+
+
+async def _run(scenario: Any) -> None:
+    redis, _, backend_cls = _modules()
+    url = _url()
+    a = redis.asyncio.Redis.from_url(url, socket_timeout=5)
+    b = redis.asyncio.Redis.from_url(url, socket_timeout=5)
+    try:
+        await _clean(a)
+        await scenario(a, backend_cls(a, enable_tags=True), backend_cls(b, enable_tags=True))
+    finally:
+        await _clean(a)
+        await a.aclose()
+        await b.aclose()
+
+
+def test_real_tag_identity_fence_and_raw_operations() -> None:
+    async def scenario(client: Any, a: Any, b: Any) -> None:
+        k = _key(a)
+        other = _key(a, namespace="other")
+        foreign = _key(a, scope="t2b-other")
+        plain = _key(a, tags=())
+        await a.set(plain, b"ordinary")
+        assert await a.get_with_ttl(plain) == (-1, b"ordinary")
+        assert await a.get(plain) == b"ordinary"
+        await a.set("t2b-raw:one", b"ordinary", 30)
+        assert await a.get("t2b-raw:one") == b"ordinary"
+        assert (await a.get_with_ttl("t2b-raw:one"))[1] == b"ordinary"
+        await _put(a, k)
+        await _put(a, other)
+        await _put(b, foreign)
+        ttl, value, ticket = await b._tag_lookup(k, TAG)
+        assert 0 < ttl <= 60 and value == b"value" and ticket is None
+        assert await b.get(k) == b"value"
+        assert (await b.get_with_ttl(k))[1] == b"value"
+        _, _, before = await a._tag_lookup(other, TAG, refresh=True)
+        _, _, foreign_ticket = await b._tag_lookup(foreign, TAG, refresh=True)
+        assert before is not None and foreign_ticket is not None
+        assert await b._tag_invalidate(_scope(k), _ns(k), TAG) == 1
+        assert not await a._tag_store(before, b"stale", 60)
+        assert await b._tag_store(foreign_ticket, b"new", 60)
+        await a._tag_release(before)
+        await b._tag_release(foreign_ticket)
+        assert await a.get(k) is None and await a.get(other) == b"value"
+        assert await a.get(foreign) == b"new" and await a.get(plain) == b"ordinary"
+        assert await b._tag_invalidate(_scope(k), _ns(k), TAG) == 0
+        await _put(a, k, value=b"")
+        assert (await b._tag_lookup(k, TAG))[1] == b""
+        await b.set(k, b"raw", 60)
+        assert await a.get(k) == b"raw"
+        _, hit, raw_ticket = await a._tag_lookup(k, TAG)
+        assert hit is None and raw_ticket is not None
+        await a._tag_release(raw_ticket)
+        assert await b.clear(key=k) == 1
+        assert await b.clear(key=k) == 0
+        await _put(a, k)
+        _, _, active = await a._tag_lookup(k, TAG, refresh=True)
+        assert active is not None
+        assert await b.clear() == 0
+        assert not await a._tag_store(active, b"stale", 60)
+        await a._tag_release(active)
+        assert await b.get(k) == b"value"
+        assert await b.clear(namespace=_ns(k)) == 2
+        assert await b.get(k) is None and await b.get(plain) is None
+        assert await b.get(other) == b"value"
+        assert await b.clear(namespace=_scope(other)) == 1
+        assert await b.get(foreign) == b"new"
+        assert await b.clear(namespace="t2b-raw") == 1
+        assert await client.hget(ROOT + ":control", "tickets") == b"0"
+
+    asyncio.run(_run(scenario))
+
+
+def test_real_expiry_and_incarnation_loss() -> None:
+    async def scenario(client: Any, a: Any, b: Any) -> None:
+        key = _key(a)
+        await _put(a, key, expire=1)
+        # Subsecond entries must not be served as HTTP hits.
+        _, hit, ticket = await a._tag_lookup(key, TAG)
+        assert hit is None and ticket is not None
+        await a._tag_release(ticket)
+        for _ in range(100):
+            if await client.pttl(key) == -2:
+                break
+            await asyncio.sleep(0.02)
+        assert await client.pttl(key) == -2
+        assert await b._tag_invalidate(_scope(key), _ns(key), TAG) == 0
+        assert await client.hlen(ROOT + ":entries") == 1
+        await _put(a, key)
+        _, _, ticket = await a._tag_lookup(key, TAG, refresh=True)
+        assert ticket is not None
+        _, mod, _ = _modules()
+        # Model complete idle-family expiration while an orphan physical
+        # string survives (external fault). It must never become a hit.
+        await client.delete(*mod.KEYS)
+        assert await b.get(key) is None
+        _, hit, new = await b._tag_lookup(key, TAG)
+        assert hit is None and new is not None
+        assert new.incarnation != ticket.incarnation
+        assert not await a._tag_store(ticket, b"stale", 60)
+        assert await b._tag_store(new, b"fresh", 60)
+        assert await a.get(key) == b"fresh"
+
+    asyncio.run(_run(scenario))
+
+
+@pytest.mark.parametrize("fault", ("dirty", "missing", "wrongtype", "nonce", "reverse", "deadline"))
+def test_real_integrity_failure_never_serves_or_reports_success(fault: str) -> None:
+    async def scenario(client: Any, a: Any, b: Any) -> None:
+        key = _key(a)
+        await _put(a, key)
+        if fault == "dirty":
+            await client.hset(ROOT + ":control", "health", "dirty")
+        elif fault == "missing":
+            await client.delete(ROOT + ":tickets")
+        elif fault == "wrongtype":
+            await client.set(ROOT + ":expiry", b"bad")
+        elif fault == "nonce":
+            await client.set(key, b"wrong", ex=60)
+        elif fault == "reverse":
+            await client.zrem(ROOT + ":reverse", _ns(key) + "|products|" + key)
+        else:
+            await client.pexpire(ROOT + ":entries", 1000)
+        from redis.exceptions import ResponseError
+        with pytest.raises(ResponseError, match="integrity"):
+            await b._tag_lookup(key, TAG)
+        with pytest.raises(ResponseError, match="integrity"):
+            await b._tag_invalidate(_scope(key), _ns(key), TAG)
+        with pytest.raises(ResponseError, match="integrity"):
+            await b.get(key)
+
+    asyncio.run(_run(scenario))
+
+
+@pytest.mark.parametrize("stage", ("dirty", "index", "payload", "ready"))
+def test_real_script_partial_execution(stage: str) -> None:
+    async def scenario(client: Any, a: Any, b: Any) -> None:
+        from redis.exceptions import ResponseError
+        _, mod, _ = _modules()
+        key = _key(a)
+        _, _, ticket = await a._tag_lookup(key, TAG)
+        assert ticket is not None
+        from fastapi_cache.backends._redis_tag_scripts import SCRIPT
+        markers = {
+            "dirty": "begin(expires+120000); apply()\n    redis.call('HSET',E,key",
+            "index": "ec=ec+1; mc=mc+#names; bc=bc+#payload",
+            "payload": "    finish()\n    return 1\nelseif op=='release'",
+            "ready": "    redis.call('HSET',C,'health','ready')",
+        }
+        marker = markers[stage]
+        assert marker in SCRIPT
+        if stage == "dirty":
+            changed = SCRIPT.replace(marker, "begin(expires+120000); error('injected failure'); apply()\n    redis.call('HSET',E,key", 1)
+        else:
+            changed = SCRIPT.replace(marker, "error('injected failure')\n" + marker, 1)
+        with pytest.raises(ResponseError, match="injected failure"):
+            await a._tags.transport.eval_once(changed, mod.KEYS, [
+                "store", "a" * 32, ticket.token, key, _ns(key), _scope(key),
+                ",".join(TAG), 60, b"value", ticket.incarnation,
+            ])
+        assert await client.hget(ROOT + ":control", "health") == b"dirty"
+        with pytest.raises(ResponseError, match="integrity"):
+            await b._tag_lookup(key, TAG)
+        with pytest.raises(ResponseError, match="integrity"):
+            await b._tag_invalidate(_scope(key), _ns(key), TAG)
+        await a._tag_release(ticket)  # best effort, not a masked error
+
+    asyncio.run(_run(scenario))
+
+
+def test_real_limits_and_expired_ticket() -> None:
+    async def scenario(client: Any, a: Any, b: Any) -> None:
+        key = _key(a)
+        tickets = []
+        for _ in range(1024):
+            _, _, ticket = await a._tag_lookup(key, TAG, refresh=True)
+            assert ticket is not None
+            tickets.append(ticket)
+        assert await b._tag_lookup(key, TAG, refresh=True) == (0, None, None)
+        assert not await a._tag_store(tickets[0], b"x" * 262145, 60)
+        with pytest.raises(ValueError, match="backend limit"):
+            await a._tag_store(tickets[0], b"value", 3601)
+        # Move a single ticket's deadline to the past consistently, with
+        # the same incarnation and membership; no 120-second test sleep.
+        t = tickets[0]
+        now = await client.time()
+        deadline = now[0] * 1000 + now[1] // 1000 - 1
+        record = await client.hget(ROOT + ":tickets", t.token)
+        assert record is not None
+        await client.hset(ROOT + ":tickets", t.token, record.rsplit(b"|", 1)[0] + b"|" + str(deadline).encode())
+        await client.zadd(ROOT + ":ticket-expiry", {t.token: deadline})
+        assert not await a._tag_store(t, b"stale", 60)
+        _, _, replacement = await b._tag_lookup(key, TAG, refresh=True)
+        assert replacement is not None
+        assert await client.hget(ROOT + ":control", "tickets") == b"1024"
+        assert await b._tag_invalidate(_scope(key), _ns(key), TAG) == 0
+        assert not await a._tag_store(tickets[-1], b"stale", 60)
+        assert await client.hget(ROOT + ":control", "tickets") == b"0"
+
+    asyncio.run(_run(scenario))
+
+
+def _builder(*args: Any, **kwargs: Any) -> str:
+    return "logical"
+
+
+def _dependency() -> object:
+    return object()
+
+
+def test_real_http_fences_k1_vary_auth_and_cleanup() -> None:
+    async def scenario(client: Any, a: Any, b: Any) -> None:
+        app, other = FastAPI(), FastAPI()
+        h = CacheHandle(CacheConfig(a, scope_id="t2b", expire=60))
+        h2 = CacheHandle(CacheConfig(b, scope_id="t2b", expire=60))
+        entered, resume = asyncio.Event(), asyncio.Event()
+        calls: Dict[str, int] = {"value": 0, "filter": 0}
+
+        @app.get("/value")
+        @cache(scope="app", tags=TAG, key_builder=_builder)
+        async def value() -> int:
+            calls["value"] += 1
+            entered.set()
+            await resume.wait()
+            return calls["value"]
+
+        @app.get("/filter")
+        @cache(scope="app", tags=("filter",), exclude_params=("db",), vary_headers=("X-Region",))
+        async def filtered(number: int, db: object = Depends(_dependency)) -> int:
+            calls["filter"] += 1
+            return number
+
+        def identity(*args: Any, **kwargs: Any) -> str:
+            return kwargs["request"].headers["X-Identity"]
+
+        @app.get("/private")
+        @cache(scope="app", tags=("private",), key_builder=identity, cache_authenticated=True)
+        async def private(request: Request) -> str:
+            return request.headers["X-Identity"]
+
+        @app.get("/bad-ttl")
+        @cache(scope="app", tags=TAG, expire=3601)
+        async def bad_ttl() -> int:
+            raise AssertionError("must reject TTL")
+
+        await h.start(app)
+        await h2.start(other)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as http:
+            task = asyncio.create_task(http.get("/value", headers={"If-None-Match": "*"}))
+            await asyncio.wait_for(entered.wait(), 5)
+            assert await h2.invalidate_tags("products") == 0
+            resume.set()
+            result = await task
+            assert result.status_code == 200 and result.json() == 1
+            assert "ETag" not in result.headers and "no-store" in result.headers["Cache-Control"]
+            result = await http.get("/value")
+            assert result.headers["X-FastAPI-Cache"] == "MISS"
+            hit = await http.get("/value", headers={"If-None-Match": result.headers["ETag"]})
+            assert hit.status_code == 304
+            assert (await http.get("/value", headers={"Cache-Control": "no-cache"})).json() == 3
+            for region in ("east", "west"):
+                assert (await http.get("/filter?number=1", headers={"X-Region": region})).headers["X-FastAPI-Cache"] == "MISS"
+                assert (await http.get("/filter?number=1", headers={"X-Region": region})).headers["X-FastAPI-Cache"] == "HIT"
+            assert "X-FastAPI-Cache" not in (await http.get("/filter?number=1", headers={"Authorization": "Bearer demo"})).headers
+            for name in ("one", "two"):
+                headers = {"Authorization": "Bearer demo", "X-Identity": name}
+                assert (await http.get("/private", headers=headers)).json() == name
+                hit = await http.get("/private", headers=headers)
+                assert hit.headers["X-FastAPI-Cache"] == "HIT"
+                assert hit.headers["Cache-Control"] == "private, no-store"
+            with pytest.raises(ValueError, match="backend limit"):
+                await http.get("/bad-ttl")
+            assert await h2.invalidate_tags("filter") == 2
+            assert await h2.invalidate_tags("private") == 2
+        assert await client.hget(ROOT + ":control", "tickets") == b"0"
+        await h.aclose()
+        await h2.aclose()
+
+    asyncio.run(_run(scenario))
+
+
+def test_opt_in_validation_and_reply_guards() -> None:
+    redis, mod, backend_cls = _modules()
+
+    async def verify() -> None:
+        client = redis.asyncio.Redis(socket_timeout=1)
+        try:
+            with pytest.raises(ValueError, match="bool"):
+                backend_cls(client, enable_tags=1)
+            backend = backend_cls(client)
+            with pytest.raises(ValueError, match="disabled"):
+                backend._tag_support()
+            backend = backend_cls(client, enable_tags=True)
+            for op in (backend.get, backend.get_with_ttl):
+                with pytest.raises(ValueError, match="Reserved"):
+                    await op(ROOT)
+            with pytest.raises(ValueError, match="Reserved"):
+                await backend.set(ROOT, b"x")
+            with pytest.raises(ValueError, match="Reserved"):
+                await backend.clear(namespace=ROOT)
+            with pytest.raises(ValueError, match="Reserved"):
+                await backend.clear(key=ROOT)
+            with pytest.raises(ValueError, match="Reserved"):
+                await backend.set(_key(backend), mod.MAGIC)
+            with pytest.raises(ValueError, match="ticket"):
+                await backend._tag_store(object(), b"x", 60)
+            for reply in (None, [0], [-2, None], [0, "bad"]):
+                with pytest.raises(RuntimeError, match="reply"):
+                    mod._read(reply)
+            for reply in (None, -1, 2):
+                with pytest.raises(RuntimeError, match="reply"):
+                    mod._RedisTags._count(reply, 1)
+        finally:
+            await client.aclose()
+
+    asyncio.run(verify())
