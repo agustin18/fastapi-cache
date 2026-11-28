@@ -12,8 +12,12 @@ contract and merged T1a; subject to independent audit. No Redis tags.
 - `await handle.invalidate_tags("products", "stock", namespace="catalog")`
   is OR, live unique count, exact scope/namespace. Empty namespace is
   literal default, not a wildcard. Errors propagate; no retries.
-- Tagged key digest includes the existing logical key after K1 and Vary,
-  canonical tags and versioned binary domain prefix. A non-UTF-8 leading
+- Tagged key digest composes the existing app-key SHA-256 digest (after
+  K1 and Vary), canonical tags and versioned binary domain prefix.
+  The outer hash never consumes raw application input. Hashing identifies
+  cache entries, not passwords or secrets; low-entropy keys are not
+  protected against guessing. Do not supply secret material as cache keys
+  or treat a cache-key digest as a credential storage mechanism. A non-UTF-8 leading
   byte makes the tagged preimage disjoint from any valid legacy text
   preimage even with arbitrary custom builders. Physical envelope
   and namespace digest remain unchanged; SHA-256 collision resistance

@@ -1,6 +1,7 @@
 """T1b local public integration. All requests are in-process ASGI."""
 
 import asyncio
+import hashlib
 import threading
 from typing import Any, Dict, List
 
@@ -9,10 +10,19 @@ import pytest
 from fastapi import Depends, FastAPI
 from starlette.requests import Request
 
-from fastapi_cache import CacheConfig, CacheFailurePolicy, CacheHandle, CacheScopeError
+from fastapi_cache import (
+    CacheConfig,
+    CacheFailurePolicy,
+    CacheHandle,
+    CacheScopeError,
+)
 from fastapi_cache.app import _physical_key
 from fastapi_cache.backends import inmemory
-from fastapi_cache.backends.inmemory import InMemoryBackend, _TagLoopError, _TagTicket
+from fastapi_cache.backends.inmemory import (
+    InMemoryBackend,
+    _TagLoopError,
+    _TagTicket,
+)
 from fastapi_cache.coder import JsonCoder
 from fastapi_cache.decorator import cache
 from fastapi_cache.tags import normalize_tags, tagged_digest
@@ -34,15 +44,15 @@ def test_tag_validation_and_key_domains() -> None:
     for bad in ("tag", b"tag", 123, {"a"}, {"a": 1}):
         with pytest.raises(TypeError):
             normalize_tags(bad)  # type: ignore[arg-type]
-    for bad in ([""], ["UP"], ["a:b"], ["é"], ["a" * 65], ["a", "a"], [1], ["a"] * 9):
-        with pytest.raises(ValueError):
-            normalize_tags(bad)  # type: ignore[arg-type]
+    for invalid_tags in ([""], ["UP"], ["a:b"], ["é"], ["a" * 65], ["a", "a"], [1], ["a"] * 9):
+        with pytest.raises(ValueError, match="Invalid cache tag"):
+            normalize_tags(invalid_tags)  # type: ignore[arg-type]
     assert normalize_tags(None) == normalize_tags([]) == ()
     assert normalize_tags(["stock", "products"]) == ("products", "stock")
     with pytest.raises(CacheScopeError):
         cache(tags=["products"], expire=30)
     for expire in (0, -1, True, 1.5):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="positive integer TTL"):
             cache(scope="app", tags=["a"], expire=expire)  # type: ignore[arg-type]
 
     class Text(str):
@@ -50,7 +60,7 @@ def test_tag_validation_and_key_domains() -> None:
 
     with pytest.raises(CacheScopeError):
         cache(scope="app", tags=["a"], namespace=Text("a"))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid cache tag"):
         normalize_tags([Text("a")])
 
     config = CacheConfig(InMemoryBackend(max_entries=10), scope_id="a")
@@ -58,7 +68,13 @@ def test_tag_validation_and_key_domains() -> None:
     plain = _physical_key(config, "", "logical")
     assert tagged != plain
     assert tagged.split(":")[:3] == plain.split(":")[:3]
-    assert tagged.split(":")[-1] == tagged_digest("logical", ("a",))
+    logical_digest = hashlib.sha256(b"logical").hexdigest()
+    assert plain.split(":")[-1] == logical_digest
+    assert tagged.split(":")[-1] == tagged_digest(logical_digest, ("a",))
+    expected = hashlib.sha256(
+        b"\xfffastapi-cache-tags-v1\0" + ('["' + logical_digest + '",["a"]]').encode("ascii")
+    ).hexdigest()
+    assert tagged.split(":")[-1] == expected
     assert tagged != _physical_key(config, "", "logical", ("b",))
     assert tagged != _physical_key(config, "", '["logical",["a"]]')
     with pytest.raises(CacheScopeError):
@@ -285,7 +301,7 @@ def test_config_validation_and_loop_binding() -> None:
         handle = CacheHandle(CacheConfig(backend, scope_id="a", expire=30))
         await handle.start(app)
         for tags in ((), ("a", "a"), ("UP",)):
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="tag"):
                 await handle.invalidate_tags(*tags)
         for namespace in (1, "\ud800"):
             with pytest.raises(CacheScopeError):

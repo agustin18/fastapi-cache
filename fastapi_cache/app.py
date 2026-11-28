@@ -54,11 +54,9 @@ def _physical_key(
 ) -> str:
     if not logical_key:
         raise CacheScopeError("Invalid logical cache key")
+    digest = _hash_text(logical_key)
     if tags:
-        _text_bytes(logical_key)
-        digest = tagged_digest(logical_key, tags)
-    else:
-        digest = _hash_text(logical_key)
+        digest = tagged_digest(digest, tags)
     return f"{_scope_prefix(config.scope_id)}:{_hash_text(namespace)}:{digest}"
 
 

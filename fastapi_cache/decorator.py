@@ -40,7 +40,12 @@ from fastapi_cache import (
     CacheScopeError,
     FastAPICache,
 )
-from fastapi_cache.app import _physical_key, _require_tag_backend, _resolve_handle, _text_bytes
+from fastapi_cache.app import (
+    _physical_key,
+    _require_tag_backend,
+    _resolve_handle,
+    _text_bytes,
+)
 from fastapi_cache.backends.inmemory import InMemoryBackend, _TagTicket
 from fastapi_cache.coder import (
     Coder,
@@ -608,7 +613,7 @@ def cache(
                 if isawaitable(cache_key):
                     cache_key = await cache_key
             if config is not None:
-                if not cache_key:
+                if not cache_key or not isinstance(cache_key, str):
                     raise CacheScopeError("Invalid logical cache key")
                 _text_bytes(cache_key)
             assert isinstance(cache_key, str)  # noqa: S101  # assertion is a type guard
