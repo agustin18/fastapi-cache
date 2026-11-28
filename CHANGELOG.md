@@ -8,6 +8,31 @@ This project uses [*towncrier*](https://towncrier.readthedocs.io/) and the chang
 
 <!-- towncrier release notes start -->
 
+## [0.9.0](https://github.com/agustin18/fastapi-cache/tree/v0.9.0) - 2026-11-28
+
+### Features
+
+- Add opt-in default-key filtering limited to explicit service dependencies, versioned scalar keys and conservative bypass for unsupported contexts. [#49](https://github.com/agustin18/fastapi-cache/issues/49)
+- Add opt-in app-scoped literal tags and scoped invalidation for bounded InMemory; Redis tags remain unsupported pending separate qualification. [#97](https://github.com/agustin18/fastapi-cache/issues/97)
+- Add explicitly opted-in standalone Redis tag invalidation for the qualified Redis 7.4/redis-py 5.2.1 profile. [#169](https://github.com/agustin18/fastapi-cache/issues/169)
+
+### Bugfixes
+
+- Fix experimental DynamoDB direct reads returning expired values, and preserve explicit nonpositive TTL as an expired entry rather than treating zero as persistent. [#45](https://github.com/agustin18/fastapi-cache/issues/45)
+
+### Improved Documentation
+
+- Document the published 0.8.0 release, opt-in app scope, backend contracts and failure policies. [#156](https://github.com/agustin18/fastapi-cache/issues/156)
+- Record the post-release 0.8.0 documentation deployment in the final provenance. [#157](https://github.com/agustin18/fastapi-cache/issues/157)
+
+### Misc
+
+- Introduce private bounded InMemory tag-index and write-fencing primitives; public tag integration remains pending. [#97](https://github.com/agustin18/fastapi-cache/issues/97)
+- Separate C4 installed isolation from descriptive performance; use a reduced PR smoke and manually dispatch the full balanced experiment against pinned published baselines. [#160](https://github.com/agustin18/fastapi-cache/issues/160)
+- Add installed local tag qualification and descriptive benchmarks against the published 0.8.0 baseline. [#167](https://github.com/agustin18/fastapi-cache/issues/167)
+- Add private single-attempt transport qualification for future standalone Redis tag invalidation; Redis tags are not enabled. [#168](https://github.com/agustin18/fastapi-cache/issues/168)
+- Qualify integrated local and Redis tagged cache behavior with installed artifacts, cross-version rollback, real idle expiration and descriptive performance evidence. [#170](https://github.com/agustin18/fastapi-cache/issues/170)
+
 ## [0.8.0](https://github.com/agustin18/fastapi-cache/tree/v0.8.0) - 2026-11-26
 
 ### Features

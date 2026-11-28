@@ -1,6 +1,6 @@
-# 0.9.0 release candidate — staging checklist
+# 0.9.0 release candidate — promotion checklist
 
-**Status:** staging candidate, not published. This checklist prepares the
+**Status:** promotion candidate, not published. This checklist prepares the
 0.9.0 source and documentation; it does not authorize a tag, Phase B
 execution or registry upload. Published 0.8.0 remains the current release and
 its artifacts stay immutable.
@@ -22,7 +22,7 @@ its artifacts stay immutable.
 | Item | Value |
 | --- | --- |
 | Promotion version | `0.9.0` |
-| Staging base | `856443fc85b9b0f4d804fba3cebf9c5681dbde7b` |
+| Staging merge | `59dc8ac7edd880d8d75134368e444177d66e5ff4` |
 | K1 squash | `a772903` |
 | T0 | `40036cb` |
 | T1a | `3e8c010` |
@@ -33,7 +33,7 @@ its artifacts stay immutable.
 | T2b | `c099d9d` |
 | V1b | `856443f` |
 | DynamoDB TTL | `93b9184` |
-| Final source SHA | Pending staging merge and freeze |
+| Final source SHA | Pending promotion merge and freeze |
 
 ## Risk and residual scope
 
@@ -71,7 +71,7 @@ must be run explicitly through `workflow_dispatch`.
 
 ## Publication sequence
 
-1. Merge this staging PR after review.
+1. Merge this promotion PR after review.
 2. Freeze the final `stable` SHA; run the manual Phase B on that SHA.
 3. Verify wheel/sdist hashes and the fresh security delta independently.
 4. Create the annotated `v0.9.0` tag and publish to TestPyPI.
@@ -79,4 +79,4 @@ must be run explicitly through `workflow_dispatch`.
 6. Publish to PyPI, create the GitHub Release, deploy docs and record
    provenance in a follow-up promotion PR.
 
-No tag or upload is part of the staging PR.
+No tag or upload is part of the promotion PR.

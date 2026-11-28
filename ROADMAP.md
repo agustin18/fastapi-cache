@@ -37,12 +37,12 @@ records: [release notes](docs/releases/RELEASE_NOTES_0.8.0.md),
 `#111`, `#112`, `#45` and `#102` remain open residual scopes; no automatic
 tenant isolation or performance certification is claimed.
 
-## 0.9.0 — release candidate, not published
+## 0.9.0 — promotion candidate, not published
 
 0.9.0 stages opt-in `exclude_params` key filtering (#49), opt-in app-scoped
 tag invalidation for bounded InMemory and standalone Redis (#97), the
 experimental DynamoDB direct-read TTL correction (#45), and the integrated
-V1b installed qualification. The staging records are [release notes](docs/releases/RELEASE_NOTES_0.9.0.md),
+V1b installed qualification. The promotion records are [release notes](docs/releases/RELEASE_NOTES_0.9.0.md),
 [candidate checklist](docs/releases/RELEASE_CANDIDATE_0.9.0.md) and
 [staging status](docs/releases/RELEASE_STATUS_0.9.0.md). Published 0.8.0
 remains the current release and its artifacts remain immutable. Publication
@@ -93,7 +93,7 @@ T1a private InMemory primitives (#164) and T1b public integration (#165)
 are merged in development. [T2a Redis protocol](docs/architecture/TAG_INVALIDATION_T2A.md) accepted in
 #166 and V1a local installed evidence merged in #167. The single-attempt transport (#168), combined T2b Lua storage/indexes
 and decorator/handle integration (#169, c099d9d), and [V1b integrated qualification](docs/architecture/TAG_INVALIDATION_V1B.md)
-(#170, 856443f) are merged. The 0.9.0 staging records are prepared; final
+(#170, 856443f) are merged. The 0.9.0 promotion records are prepared; final
 source freeze, Phase B, security delta and separate release authorization
 remain pending. Redis tags remain unpublished. Keep #49/#97 open through publication.
 Experimental DynamoDB TTL correction [#162](https://github.com/agustin18/fastapi-cache/pull/162)

@@ -1,6 +1,6 @@
-# 0.9.0 release status — staging candidate
+# 0.9.0 release status — promotion candidate
 
-**Status:** staging candidate, not published. No annotated tag, Phase B final
+**Status:** promotion candidate, not published. No annotated tag, Phase B final
 run, TestPyPI artifact or PyPI artifact exists for 0.9.0. The current
 published release remains [0.8.0](RELEASE_STATUS_0.8.0.md).
 
@@ -9,7 +9,7 @@ published release remains [0.8.0](RELEASE_STATUS_0.8.0.md).
 | Source version | `0.9.0` |
 | Published docs marker | `0.8.0` (unchanged) |
 | Current published release | `0.8.0` |
-| Final source SHA | Pending staging merge and freeze |
+| Final source SHA | Pending promotion merge and freeze |
 | Final Phase B | Not run |
 | Exact wheel/sdist hashes | Not built for publication |
 | TestPyPI | Not run |
