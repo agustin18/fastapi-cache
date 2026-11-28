@@ -20,8 +20,9 @@ T1b must enforce the tagged-path loop ownership contract.
 
 Registration refuses new indexed entries at min(max_entries, 10,000)
 without evicting data for metadata space; ordinary LRU capacity behavior
-is unchanged. At most eight canonical tags per entry is a T1b admission
-requirement, not yet a public input path. Raw overwrites remove membership;
+is unchanged. The private primitive also rejects empty or over-eight tag counts and
+mismatched scope/namespace invalidation boundaries. T1b must validate
+canonical syntax and uniqueness before any public admission. Raw overwrites remove membership;
 tagged lookup cannot treat raw bytes as a valid hit. A registration failure
 removes the partial value/membership before leaving the lock. Private
 primitives assume canonical validated tags and physical keys; T1b must

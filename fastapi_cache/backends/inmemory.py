@@ -231,6 +231,8 @@ class InMemoryBackend(Backend):
         Forced refresh admits a new writer even when a live value exists.
         """
         self._require_tag_capacity()
+        if not 1 <= len(tags) <= 8:
+            raise ValueError("Invalid tag count")
         async with self._get_lock():
             if not refresh and self._tags_by_key.get(key) == tags:
                 value = self._get(key)
@@ -281,6 +283,8 @@ class InMemoryBackend(Backend):
         self, scope: str, namespace: str, tags: Tuple[str, ...]
     ) -> int:
         self._require_tag_capacity()
+        if namespace.rsplit(":", 1)[0] != scope or not 1 <= len(tags) <= 8:
+            raise ValueError("Invalid tag invalidation boundary")
         async with self._get_lock():
             for ticket in self._tag_tickets:
                 if ticket.scope == scope:

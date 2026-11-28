@@ -93,7 +93,9 @@ def test_expiry_lru_raw_overwrite_and_membership(monkeypatch: pytest.MonkeyPatch
     asyncio.run(verify())
 
 
-def test_fence_empty_invalidation_clear_and_new_admission() -> None:
+def test_fence_empty_invalidation_clear_and_new_admission(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(inmemory.time, "time", lambda: 100)
+
     async def verify() -> None:
         backend = InMemoryBackend(max_entries=10)
         stale = await admit(backend)
@@ -227,5 +229,50 @@ def test_repeated_churn_has_no_ticket_or_index_history() -> None:
         assert await backend.clear(namespace=SCOPE) == 4
         assert not backend._tags_by_key
         assert not backend._keys_by_tag
+
+    asyncio.run(verify())
+
+
+def test_private_boundary_and_membership_cap() -> None:
+    async def verify() -> None:
+        backend = InMemoryBackend(max_entries=2)
+        tags = tuple("tag-" + str(i) for i in range(8))
+        await write(backend, tags=tags)
+        assert len(backend._keys_by_tag) == 8
+        for invalid in ((), tags + ("ninth",)):
+            with pytest.raises(ValueError, match="tag count"):
+                await backend._tag_lookup(KEY, invalid)
+            with pytest.raises(ValueError, match="boundary"):
+                await backend._tag_invalidate(SCOPE, NS, invalid)
+        with pytest.raises(ValueError, match="boundary"):
+            await backend._tag_invalidate(OTHER, NS, tags)
+        assert await backend.get(KEY) == b"value"
+        assert await backend._tag_invalidate(SCOPE, NS, tags) == 1
+        assert not backend._keys_by_tag
+
+    asyncio.run(verify())
+
+
+def test_concurrent_admissions_and_expired_eviction(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = [100]
+    monkeypatch.setattr(inmemory.time, "time", lambda: now[0])
+
+    async def verify() -> None:
+        backend = InMemoryBackend(max_entries=2)
+        first, second = await asyncio.gather(admit(backend), admit(backend))
+        try:
+            assert await backend._tag_store(first, b"first", 1)
+            assert await backend._tag_store(second, b"second", 1)
+        finally:
+            backend._tag_release(first)
+            backend._tag_release(second)
+        assert await backend._tag_lookup(KEY, TAGS) == (1, b"second", None)
+        await backend.set("ordinary", b"keep")
+        now[0] += 1
+        await backend.set("another", b"new")
+        assert await backend.get("ordinary") == b"keep"
+        assert not backend._tags_by_key
+        assert not backend._keys_by_tag
+        assert not backend._tag_tickets
 
     asyncio.run(verify())
