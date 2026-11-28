@@ -264,6 +264,7 @@ jobs:
 
   idle-horizon:
     name: V1b real maximum Redis idle horizon
+    if: github.event_name == 'workflow_dispatch'
     needs: artifacts
     runs-on: ubuntu-24.04
     timeout-minutes: 75

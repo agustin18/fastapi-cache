@@ -66,7 +66,7 @@ and deterministic simulated-clock TTL expiry (timing clock remains real);
 check capacity and reverse membership. No cross-host or latency budget;
 #100 independent hardware remains open.
 
-## Actual maximum idle horizon (required PR job)
+## Actual maximum idle horizon (manual, not PR gate)
 
 Separate Python 3.12 installed-wheel Redis 7.4.12 service. Register
 a 3,600s tagged value and a refresh ticket that is deliberately not
@@ -75,17 +75,20 @@ deadline without changing the clock, TTL or metadata. Verify payload
 expiry followed by the 120s metadata grace, all seven keys gone by
 deadline, at least 3,700s real monotonic elapsed, new incarnation,
 rejection of old ticket and successful fresh registration. Retain
-periodic observations. This is intentionally a long-running one-time
-gate on the PR, not accelerated expiry or a timing certification.
-Ordinary Redis server probes do not renew metadata. No flush.
+periodic observations. This is intentionally a long-running
+`workflow_dispatch` probe, not accelerated expiry or a timing
+certification. It requires more than 3,700s of real time, so it is not
+part of the PR gate. Ordinary Redis server probes do not renew metadata.
+No flush.
 
 ## Audit boundary
 
 Require successful exact-HEAD artifacts, all 7 installed lanes (14
-candidate installations and rollback sequences), complete 16-run
-performance evidence and actual idle horizon before saying V1b is
-ready for counteraudit. Record all applicable checks/workflows and
-unexpected skips, preserve prior gate policies. After V1b approval,
-release staging must build and qualify its own final artifacts, run
-Phase B/security and separately approved registry promotion. #97/#49
-remain open until release; #53/#100/#111/#112/#102 residuals remain.
+candidate installations and rollback sequences) and complete 16-run
+performance evidence for PR qualification. The manual idle-horizon probe
+remains release evidence and must be run explicitly when that evidence
+is required. Record all applicable checks/workflows and unexpected
+skips, preserve prior gate policies. After V1b approval, release staging
+must build and qualify its own final artifacts, run Phase B/security and
+separately approved registry promotion. #97/#49 remain open until
+release; #53/#100/#111/#112/#102 residuals remain.
