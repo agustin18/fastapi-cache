@@ -2,9 +2,10 @@
 
 Refs #97, #49, #53, #100, #111, #112, #102, #95. T2b #169 merged
 at c099d9d; V1a and the source transport qualification are historical
-evidence, not substitutes for this integrated gate. All new evidence
-is **NOT RUN until exact-HEAD CI completes**. No runtime changes,
-dependency changes, version bump, tag or publication.
+evidence, not substitutes for this integrated gate. Exact-HEAD CI must
+pass before this evidence is accepted; the manual idle-horizon probe is
+separate from the PR gate. No runtime changes, dependency changes,
+version bump, tag or publication.
 
 ## Immutable inputs and installed matrix
 
