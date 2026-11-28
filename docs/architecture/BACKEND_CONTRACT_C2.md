@@ -93,7 +93,8 @@ changes; #53/#100 final privacy/performance and release gates remain.
 
 ## Development follow-up — #45 TTL correction (not published)
 
-The proposed follow-up makes experimental DynamoDB direct `get()` use
+Merged [#162](https://github.com/agustin18/fastapi-cache/pull/162) (`93b9184`)
+in development makes experimental DynamoDB direct `get()` use
 the same single GetItem/expiry check as `get_with_ttl()`. Only None
 persists; explicit zero/negative TTL is expired. Integer epoch seconds
 avoid local wall-clock/DST arithmetic. Expired physical items may remain

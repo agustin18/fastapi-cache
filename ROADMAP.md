@@ -74,10 +74,13 @@ third-party security certification or hosted-docs requirement applies.
 ## Post-0.8.0 open work
 
 K1 (#159) and CI separation (#160) are merged in development source, not
-published as 0.9.0. Next: [T0 tags contract review](docs/architecture/TAG_INVALIDATION_T0.md),
-then T1 bounded InMemory, T2 separately qualified standalone Redis, V1
+published as 0.9.0. [T0 tags contract](docs/architecture/TAG_INVALIDATION_T0.md) accepted and
+merged in [#161](https://github.com/agustin18/fastapi-cache/pull/161).
+Next: T1 bounded InMemory, T2 separately qualified standalone Redis, V1
 installed integration and release review. Keep #49/#97 open through publication.
-Independent experimental DynamoDB maintenance (#45) may proceed separately.
+Experimental DynamoDB TTL correction [#162](https://github.com/agustin18/fastapi-cache/pull/162)
+is merged in development; #45 remains open for lifecycle, unsupported clear
+and real-service evidence. No capability promotion.
 
 **0.8.0 published:** C1–C4 are merged, tagged `v0.8.0` and published with exact Phase B, TestPyPI and PyPI evidence. #99/#111/#112 implementation scopes are merged, while
 their broader residual issues remain open. #53 privacy and #100 descriptive

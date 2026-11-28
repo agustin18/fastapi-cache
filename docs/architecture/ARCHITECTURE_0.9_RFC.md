@@ -1,10 +1,10 @@
 # RFC: 0.9.0 safe key filtering and tag invalidation
 
-**Status: K1 merged (#159); tags proposed, not released or approved for implementation.** Baseline: published
+**Status: K1 merged (#159), T0 accepted (#161); T1/T2 implementation pending, not released.** Baseline: published
 0.8.0 (92380fa915ab16837a12bf9634838aae14c315a4), planning base
 d6d780cb93e6c74912db90274d9a69ddacdb9e73. Refs #95, #49, #97, #53, #100, #111, #112.
 
-## K1 — proposed narrow contract
+## K1 — merged narrow contract (unpublished)
 
 Add keyword-only `exclude_params: Optional[Sequence[str]] = None` to
 `cache`. None or empty sequence preserves the exact legacy path. Nonempty
@@ -20,7 +20,7 @@ must ensure excluded dependencies do not change results, identity or access.
 Do not infer safe exclusions from annotations or dependency injection. The
 [K1 audit revision](KEY_FILTER_K1.md) narrows eligibility to explicit
 zero-argument service dependencies and adds conservative runtime bypasses;
-review that contract together with this RFC before merging K1.
+the reviewed implementation is merged in development, pending release qualification.
 
 Bind the original signature and apply defaults; normalize positional and
 keyword spelling. For the first implementation, support exact scalar
@@ -42,21 +42,14 @@ type distinctions, unsupported objects, varied hash seeds, invalid exclusions,
 no mutation of arguments, auth and Request bypass, custom builders,
 generated endpoints, Vary/app isolation, sync/async and Python 3.8–3.14.
 
-## T0/T1/T2 — tags (design questions before implementation)
+## T0/T1/T2 — accepted local contract; Redis design pending
 
-[T0 proposed contract](TAG_INVALIDATION_T0.md) resolves the local design for
-independent review; T2 remains contingent on a separately reviewed Redis
-protocol. Do not start runtime until T0 is accepted.
-
-Propose app scope only with exact InMemory and standalone Redis. Static,
-validated literal tags; no request-derived tags in the first version.
-Separate versioned index namespace, explicit app/namespace boundary, bounded
-tag lengths/counts and cardinality. Decide whether namespace-scoped
-invalidation uses a generation fence or atomic index registration/deletion;
-compare memory, expiry, cancellation and Redis transaction/script limitations.
-No implementation until reviewers agree on stale in-flight write semantics,
-return counts, partial failure and unknown commit outcome. Never use global
-flush, unbounded hot-path scans or cross-app tag matching.
+[T0 accepted contract](TAG_INVALIDATION_T0.md) was merged in #161.
+T1 implements bounded InMemory, app-scoped literal tags, exact reverse
+membership, OR/live counts and scope-wide stale-write fencing. T2
+remains contingent on a separately reviewed Redis protocol, including
+atomic registration, bounded metadata cleanup and unknown commit.
+Never use global flush, unbounded hot-path scans or cross-app tag matching.
 
 T1 must cover overwrite, TTL, LRU eviction, clear and reverse-index cleanup
 under the same lock. T2 must prove bounded index cleanup even when Redis
