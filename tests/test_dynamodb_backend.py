@@ -1,14 +1,14 @@
+from __future__ import annotations
+
 import asyncio
 import datetime
 import importlib
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 import pytest
 
-try:
+if TYPE_CHECKING:
     from fastapi_cache.backends.dynamodb import DynamoBackend
-except ImportError:
-    DynamoBackend = None
 
 
 class FakeDynamoClient:
@@ -37,8 +37,9 @@ class FakeDynamoClient:
 
 @pytest.fixture
 def dynamodb_backend_cls() -> Any:
-    if DynamoBackend is None:
-        pytest.skip("aiobotocore is not installed")
+    pytest.importorskip("aiobotocore")
+    from fastapi_cache.backends.dynamodb import DynamoBackend
+
     return DynamoBackend
 
 
