@@ -124,6 +124,17 @@ jobs:
               tests/test_dynamodb_backend.py tests/test_dynamodb_transport.py \
               tests/test_backend_contract_experimental.py -rs
           fi
+      - name: Extend coverage for private Redis tag transport
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          if git diff --name-only origin/stable...HEAD | grep -Fx 'fastapi_cache/backends/_redis_tag_transport.py' > /dev/null; then
+            # The single-attempt proof is qualified for this exact client.
+            # Keep original Redis range coverage and append this profile.
+            python -m pip install redis==5.2.1
+            python -m pip check
+            python -m pytest --cov=fastapi_cache --cov-branch --cov-append --cov-report=xml tests/test_redis_tag_transport.py -rs
+          fi
       - name: Changed-line coverage
         if: github.event_name == 'pull_request'
         run: diff-cover coverage.xml --compare-branch=origin/stable --fail-under=100
