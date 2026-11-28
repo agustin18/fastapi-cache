@@ -43,8 +43,7 @@ coverage from the pinned synthetic wire suite; no diff-cover exclusion.
 Dedicated transport qualification on Python 3.8, 3.12, 3.14, not complete
 installed matrix yet. Results NOT RUN until exact-HEAD CI.
 
-Next T2b.2: fixed Lua family, sentinels, dirty marker, bounded tickets,
-conditional registration and invalidation, raw read/set/clear and
-expiry/partial-state tests. T2b.3: app/decorator integration, async ticket
-cleanup, real cross-process and failure evidence. V1b integrated
-qualification follows. No Redis tag feature is exposed by this PR.
+Merged in #168 (383d081). The remaining Lua protocol and public integration
+are combined in T2b; see [T2b candidate](TAG_INVALIDATION_T2B.md).
+V1b integrated qualification follows. No Redis tag feature is exposed
+by the transport slice itself.

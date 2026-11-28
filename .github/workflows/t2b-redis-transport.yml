@@ -6,6 +6,12 @@ on:
     paths:
       - "fastapi_cache/backends/_redis_tag_transport.py"
       - "tests/test_redis_tag_transport.py"
+      - "tests/test_redis_tags.py"
+      - "fastapi_cache/backends/_redis_tag_scripts.py"
+      - "fastapi_cache/backends/_redis_tags.py"
+      - "fastapi_cache/backends/redis.py"
+      - "fastapi_cache/app.py"
+      - "fastapi_cache/decorator.py"
       - ".github/workflows/t2b-redis-transport.yml"
       - "pyproject.toml"
       - "poetry.lock"
@@ -49,7 +55,7 @@ jobs:
         run: |
           set -euo pipefail
           git rev-parse HEAD
-          python -m pip install -e ".[redis]" redis==5.2.1 pytest
+          python -m pip install -e ".[redis]" redis==5.2.1 pytest httpx
           python -m pip check
           python -c "import redis; assert redis.__version__ == '5.2.1'; print(redis.__version__)"
           docker exec "$(docker ps --filter ancestor=redis:7.4 --format '{{.ID}}' | head -1)" redis-server --version
@@ -57,7 +63,8 @@ jobs:
         env:
           REQUIRE_TAG_TRANSPORT: "1"
           T2B_REDIS_URL: redis://127.0.0.1:6379/0
-        run: python -m pytest -q -rs tests/test_redis_tag_transport.py --junitxml=/tmp/t2b-transport.xml
+          T2B_TAGS_URL: redis://127.0.0.1:6379/15
+        run: python -m pytest -q -rs tests/test_redis_tag_transport.py tests/test_redis_tags.py --junitxml=/tmp/t2b-transport.xml
       - name: Require no skipped test cases
         run: python -c "import xml.etree.ElementTree as E; suites=E.parse('/tmp/t2b-transport.xml').getroot().findall('testsuite'); assert suites and sum(int(s.attrib['tests']) for s in suites)>0 and all(int(s.attrib['skipped'])==0 for s in suites)"
       - name: Upload qualification evidence

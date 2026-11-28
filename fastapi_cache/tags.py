@@ -34,7 +34,9 @@ def tagged_digest(logical_digest: str, tags: Tuple[str, ...]) -> str:
     return hashlib.sha256(b"\xfffastapi-cache-tags-v1\0" + framed.encode("ascii")).hexdigest()
 
 
-def validate_tag_ttl(expire: Optional[int]) -> int:
+def validate_tag_ttl(expire: Optional[int], *, maximum: Optional[int] = None) -> int:
     if type(expire) is not int or expire <= 0:
         raise ValueError("Tags require a positive integer TTL")
+    if maximum is not None and expire > maximum:
+        raise ValueError("Tagged TTL exceeds backend limit")
     return expire

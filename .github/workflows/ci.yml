@@ -128,12 +128,13 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
-          if git diff --name-only origin/stable...HEAD | grep -Fx 'fastapi_cache/backends/_redis_tag_transport.py' > /dev/null; then
+          if git diff --name-only origin/stable...HEAD | grep -E '^fastapi_cache/backends/(_redis_tag_transport|_redis_tags|_redis_tag_scripts|redis)\.py$' > /dev/null; then
             # The single-attempt proof is qualified for this exact client.
             # Keep original Redis range coverage and append this profile.
             python -m pip install redis==5.2.1
             python -m pip check
             python -m pytest --cov=fastapi_cache --cov-branch --cov-append --cov-report=xml tests/test_redis_tag_transport.py -rs
+            T2B_TAGS_URL=redis://127.0.0.1:6379/15 python -m pytest --cov=fastapi_cache --cov-branch --cov-append --cov-report=xml tests/test_redis_tags.py -rs
           fi
       - name: Changed-line coverage
         if: github.event_name == 'pull_request'
