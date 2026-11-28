@@ -9,7 +9,7 @@ for recency: O(log capacity), no full-store scans on ordinary writes.
 import time
 from asyncio import Lock
 from dataclasses import dataclass
-from typing import Dict, List, Optional, OrderedDict, Tuple
+from typing import Dict, List, Optional, OrderedDict, Set, Tuple
 
 from fastapi_cache.types import Backend
 
@@ -93,6 +93,20 @@ class _ExpirationIndex:
         return None
 
 
+_MAX_TAGGED_ENTRIES = 10_000
+_MAX_TAG_TICKETS = 1_024
+
+
+@dataclass(eq=False, repr=False)
+class _TagTicket:
+    """Identity-based admission token; never reused across lookups."""
+
+    key: str
+    tags: Tuple[str, ...]
+    scope: str
+    valid: bool = True
+
+
 class InMemoryBackend(Backend):
     def __init__(self, *, max_entries: Optional[int] = None) -> None:
         if max_entries is not None and (
@@ -112,6 +126,9 @@ class InMemoryBackend(Backend):
             _ExpirationIndex() if max_entries is not None else None
         )
         self._lock: Optional[Lock] = None
+        self._tags_by_key: Dict[str, Tuple[str, ...]] = {}
+        self._keys_by_tag: Dict[Tuple[str, str], Set[str]] = {}
+        self._tag_tickets: Set[_TagTicket] = set()
 
     @property
     def max_entries(self) -> Optional[int]:
@@ -127,7 +144,20 @@ class InMemoryBackend(Backend):
     def _now(self) -> int:
         return int(time.time())
 
+    def _remove_tags(self, key: str) -> None:
+        tags = self._tags_by_key.pop(key, ())
+        if tags:
+            namespace = key.rsplit(":", 1)[0]
+            for tag in tags:
+                bucket_key = (namespace, tag)
+                bucket = self._keys_by_tag.get(bucket_key)
+                if bucket is not None:
+                    bucket.discard(key)
+                    if not bucket:
+                        del self._keys_by_tag[bucket_key]
+
     def _discard(self, key: str) -> None:
+        self._remove_tags(key)
         self._store.pop(key, None)
         if self._recency is not None:
             self._recency.pop(key, None)
@@ -161,30 +191,150 @@ class InMemoryBackend(Backend):
                 return v.data
             return None
 
+    def _capacity_victim(self, key: str, now: int) -> Optional[str]:
+        if (
+            self._recency is None or self.max_entries is None
+            or key in self._store or len(self._store) < self.max_entries
+        ):
+            return None
+        # Select exactly the normal capacity victim: expiry first, then LRU.
+        assert self._expiry_index is not None  # noqa: S101
+        expired = self._expiry_index.oldest_expired(now)
+        return expired if expired is not None else next(iter(self._recency))
+
+    def _set_locked(
+        self, key: str, value: bytes, expire: Optional[int],
+        now: int, victim: Optional[str],
+    ) -> None:
+        # A raw overwrite cannot inherit old tagged membership.
+        self._remove_tags(key)
+        ttl_ts = None if expire is None else now + expire
+        if victim is not None:
+            self._discard(victim)
+        self._store[key] = Value(value, ttl_ts)
+        if self._recency is not None:
+            self._recency[key] = None
+            self._recency.move_to_end(key)
+        if self._expiry_index is not None:
+            self._expiry_index.update(key, ttl_ts)
+
     async def set(self, key: str, value: bytes, expire: Optional[int] = None) -> None:
         async with self._get_lock():
-            ttl_ts = None if expire is None else self._now + expire
-            if self._recency is not None and self.max_entries is not None:
-                # Each new key needs at most ONE freed slot. Reclaim the
-                # earliest expired entry first, not an arbitrary live LRU
-                # entry. No scan and no unbounded cleanup under the lock.
-                if key not in self._store and len(self._store) >= self.max_entries:
-                    assert self._expiry_index is not None  # noqa: S101
-                    expired = self._expiry_index.oldest_expired(self._now)
-                    if expired is not None:
-                        self._discard(expired)
-                    else:
-                        self._discard(next(iter(self._recency)))
-            self._store[key] = Value(value, ttl_ts)
-            if self._recency is not None:
-                self._recency[key] = None
-                self._recency.move_to_end(key)
-            if self._expiry_index is not None:
-                self._expiry_index.update(key, ttl_ts)
+            now = self._now
+            self._set_locked(key, value, expire, now, self._capacity_victim(key, now))
+
+    def _require_tag_capacity(self) -> int:
+        if self.max_entries is None:
+            raise ValueError("Tags require bounded InMemory storage")
+        return min(self.max_entries, _MAX_TAGGED_ENTRIES)
+
+    async def _tag_lookup(
+        self, key: str, tags: Tuple[str, ...], *, refresh: bool = False
+    ) -> Tuple[int, Optional[bytes], Optional[_TagTicket]]:
+        """Private T1 primitive; caller supplies canonical physical key/tags.
+
+        A HIT has no ticket. A miss without a ticket must compute uncached.
+        Forced refresh admits a new writer even when a live value exists.
+        """
+        self._require_tag_capacity()
+        if not 1 <= len(tags) <= 8:
+            raise ValueError("Invalid tag count")
+        async with self._get_lock():
+            if not refresh and self._tags_by_key.get(key) == tags:
+                value = self._get(key)
+                if value is not None and value.ttl_ts is not None:
+                    remaining = value.ttl_ts - self._now
+                    if remaining > 0:
+                        return remaining, value.data, None
+                    self._discard(key)
+            if len(self._tag_tickets) >= _MAX_TAG_TICKETS:
+                return 0, None, None
+            ticket = _TagTicket(key, tags, key.rsplit(":", 2)[0])
+            self._tag_tickets.add(ticket)
+            return 0, None, ticket
+
+    def _tag_release(self, ticket: _TagTicket) -> None:
+        # Called in finally on the owning event loop. No await: repeated
+        # cancellation cannot interrupt cleanup. Every locked mutation is
+        # synchronous on that loop, so release cannot interleave with one.
+        self._tag_tickets.discard(ticket)
+
+    def _register_tags(self, key: str, tags: Tuple[str, ...]) -> None:
+        self._tags_by_key[key] = tags
+        namespace = key.rsplit(":", 1)[0]
+        for tag in tags:
+            self._keys_by_tag.setdefault((namespace, tag), set()).add(key)
+
+    async def _tag_store(self, ticket: _TagTicket, value: bytes, expire: int) -> bool:
+        cap = self._require_tag_capacity()
+        if type(expire) is not int or expire <= 0:
+            raise ValueError("Tags require a positive integer TTL")
+        async with self._get_lock():
+            if ticket not in self._tag_tickets or not ticket.valid:
+                return False
+            key = ticket.key
+            now = self._now
+            victim = self._capacity_victim(key, now)
+            if (
+                key not in self._tags_by_key
+                and len(self._tags_by_key) >= cap
+                and (victim is None or victim not in self._tags_by_key)
+            ):
+                return False
+            # A normal capacity eviction of an indexed victim frees a
+            # membership slot. Never choose a second or different victim
+            # just to make room in the metadata budget.
+            try:
+                self._set_locked(key, value, expire, now, victim)
+                self._register_tags(key, ticket.tags)
+            except BaseException:
+                # Registration is not transactional on allocation failure.
+                # Remove any partially registered value before releasing lock.
+                self._discard(key)
+                raise
+            return True
+
+    async def _tag_invalidate(
+        self, scope: str, namespace: str, tags: Tuple[str, ...]
+    ) -> int:
+        self._require_tag_capacity()
+        if namespace.rsplit(":", 1)[0] != scope or not 1 <= len(tags) <= 8:
+            raise ValueError("Invalid tag invalidation boundary")
+        async with self._get_lock():
+            for ticket in self._tag_tickets:
+                if ticket.scope == scope:
+                    ticket.valid = False
+            keys: Set[str] = set()
+            for tag in tags:
+                keys.update(self._keys_by_tag.get((namespace, tag), ()))
+            now = self._now
+            count = 0
+            for key in keys:
+                value = self._store[key]
+                if value.ttl_ts is not None and value.ttl_ts > now:
+                    count += 1
+                self._discard(key)
+            return count
+
+    def _fence_clear(self, namespace: Optional[str], key: Optional[str]) -> None:
+        for ticket in self._tag_tickets:
+            scope = ticket.scope
+            if namespace:
+                if (
+                    namespace == scope
+                    or namespace.startswith(scope + ":")
+                    or scope.startswith(namespace + ":")
+                ):
+                    ticket.valid = False
+            elif key and key.startswith(scope + ":"):
+                ticket.valid = False
+            elif not key:
+                ticket.valid = False
 
     async def clear(self, namespace: Optional[str] = None, key: Optional[str] = None) -> int:
         count = 0
         async with self._get_lock():
+            self._fence_clear(namespace, key)
             if namespace:
                 boundary = namespace + ":"
                 keys = list(self._store.keys())
