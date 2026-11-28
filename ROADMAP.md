@@ -73,6 +73,12 @@ third-party security certification or hosted-docs requirement applies.
 
 ## Post-0.8.0 open work
 
+K1 (#159) and CI separation (#160) are merged in development source, not
+published as 0.9.0. Next: [T0 tags contract review](docs/architecture/TAG_INVALIDATION_T0.md),
+then T1 bounded InMemory, T2 separately qualified standalone Redis, V1
+installed integration and release review. Keep #49/#97 open through publication.
+Independent experimental DynamoDB maintenance (#45) may proceed separately.
+
 **0.8.0 published:** C1–C4 are merged, tagged `v0.8.0` and published with exact Phase B, TestPyPI and PyPI evidence. #99/#111/#112 implementation scopes are merged, while
 their broader residual issues remain open. #53 privacy and #100 descriptive
 performance evidence are cross-cutting; #96/#50/#103/#102 are outside 0.8

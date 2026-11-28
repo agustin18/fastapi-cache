@@ -1,6 +1,6 @@
 # RFC: 0.9.0 safe key filtering and tag invalidation
 
-**Status: proposed, not released or approved for merge.** Baseline: published
+**Status: K1 merged (#159); tags proposed, not released or approved for implementation.** Baseline: published
 0.8.0 (92380fa915ab16837a12bf9634838aae14c315a4), planning base
 d6d780cb93e6c74912db90274d9a69ddacdb9e73. Refs #95, #49, #97, #53, #100, #111, #112.
 
@@ -42,7 +42,11 @@ type distinctions, unsupported objects, varied hash seeds, invalid exclusions,
 no mutation of arguments, auth and Request bypass, custom builders,
 generated endpoints, Vary/app isolation, sync/async and Python 3.8–3.14.
 
-## T1/T2 — tags (design questions before implementation)
+## T0/T1/T2 — tags (design questions before implementation)
+
+[T0 proposed contract](TAG_INVALIDATION_T0.md) resolves the local design for
+independent review; T2 remains contingent on a separately reviewed Redis
+protocol. Do not start runtime until T0 is accepted.
 
 Propose app scope only with exact InMemory and standalone Redis. Static,
 validated literal tags; no request-derived tags in the first version.
