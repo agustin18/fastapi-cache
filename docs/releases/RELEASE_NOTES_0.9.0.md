@@ -1,7 +1,8 @@
-# fastapi-cache-stable 0.9.0 — release notes (staging candidate)
+# fastapi-cache-stable 0.9.0 — release notes (promotion candidate)
 
-**Status:** staging candidate, not published. The source version is prepared
-for review; no tag, TestPyPI or PyPI artifact is authorized by this document.
+**Status:** promotion candidate, not published. The source version and release
+records are prepared for review; no tag, TestPyPI or PyPI artifact is
+authorized by this document.
 The current published release remains [0.8.0](RELEASE_NOTES_0.8.0.md).
 
 0.9.0 adds two opt-in caching features and one experimental-provider
