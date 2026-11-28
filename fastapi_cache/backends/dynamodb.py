@@ -1,4 +1,4 @@
-import datetime
+import time
 from typing import TYPE_CHECKING, Optional, Tuple
 
 from aiobotocore.client import AioBaseClient
@@ -10,6 +10,10 @@ if TYPE_CHECKING:
     from types_aiobotocore_dynamodb import DynamoDBClient
 else:
     DynamoDBClient = AioBaseClient
+
+
+def _now() -> int:
+    return int(time.time())
 
 
 class DynamoBackend(Backend):
@@ -59,34 +63,20 @@ class DynamoBackend(Backend):
                 return -1, value
 
             # It's only eventually consistent so we need to check ourselves
-            expire = int(ttl) - int(datetime.datetime.now().timestamp())
+            expire = int(ttl) - _now()
             if expire > 0:
                 return expire, value
 
         return 0, None
 
     async def get(self, key: str) -> Optional[bytes]:
-        response = await self.client.get_item(TableName=self.table_name, Key={"key": {"S": key}})
-        if "Item" in response:
-            return response["Item"].get("value", {}).get("B")
-        return None
+        _, value = await self.get_with_ttl(key)
+        return value
 
     async def set(self, key: str, value: bytes, expire: Optional[int] = None) -> None:
-        ttl = (
-            {
-                "ttl": {
-                    "N": str(
-                        int(
-                            (
-                                datetime.datetime.now() + datetime.timedelta(seconds=expire)
-                            ).timestamp()
-                        )
-                    )
-                }
-            }
-            if expire
-            else {}
-        )
+        # Only None is persistent. An explicit zero or negative TTL is
+        # already expired, even while DynamoDB retains the physical item.
+        ttl = {"ttl": {"N": str(_now() + expire)}} if expire is not None else {}
 
         await self.client.put_item(
             TableName=self.table_name,

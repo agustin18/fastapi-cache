@@ -109,6 +109,21 @@ jobs:
         env:
           REDIS_URL: redis://localhost:6379/0
         run: python -m pytest --cov=fastapi_cache --cov-branch --cov-report=xml
+      - name: Extend coverage for changed DynamoDB adapter
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          # Preserve the original Redis-only suite and its coverage. The
+          # optional adapter needs its actual SDK installed before measuring
+          # its changed lines; do not exclude it from the coverage gate.
+          if git diff --name-only origin/stable...HEAD | grep -Fx 'fastapi_cache/backends/dynamodb.py' > /dev/null; then
+            python -m pip install -e ".[redis,dynamodb]"
+            python -m pip check
+            python -c "import aiobotocore; from fastapi_cache.backends.dynamodb import DynamoBackend"
+            python -m pytest --cov=fastapi_cache --cov-branch --cov-append --cov-report=xml \
+              tests/test_dynamodb_backend.py tests/test_dynamodb_transport.py \
+              tests/test_backend_contract_experimental.py -rs
+          fi
       - name: Changed-line coverage
         if: github.event_name == 'pull_request'
         run: diff-cover coverage.xml --compare-branch=origin/stable --fail-under=100
