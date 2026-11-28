@@ -1,14 +1,15 @@
 # Roadmap — fastapi-cache-stable
 
-**Current published release:** [0.8.0](https://pypi.org/project/fastapi-cache-stable/0.8.0/)
-on **2026-11-26**. This minor release adds opt-in app-scoped configuration and
-lifecycle, backend contracts, failure policies and installed isolation evidence
-while preserving the legacy singleton default. See [0.8.0 release evidence](docs/releases/RELEASE_STATUS_0.8.0.md).
-**0.7.2** is the immediately preceding published release; **0.7.1** and **0.7.0** are historical. **0.6.0** is older. Source version and
+**Current published release:** [0.9.0](https://pypi.org/project/fastapi-cache-stable/0.9.0/)
+on **2026-11-28**. This minor release adds opt-in safe parameter filtering,
+app-scoped tags for bounded InMemory and qualified standalone Redis, the
+experimental DynamoDB TTL correction and integrated V1b evidence while
+preserving legacy defaults. See [0.9.0 release evidence](docs/releases/RELEASE_STATUS_0.9.0.md).
+**0.8.0** is the immediately preceding published release; **0.7.2**, **0.7.1** and **0.7.0** are historical. **0.6.0** is older. Source version and
 merged PRs alone do not imply publication.
 **Do not reopen a completed publication gate without new material evidence.**
-The completed 0.7.0, 0.7.1 and 0.7.2 publication records are historical; their
-successful release gates do not authorize any subsequent candidate.
+The completed 0.7.0–0.8.0 publication records are historical; their successful
+release gates do not authorize any subsequent candidate.
 The live planning umbrella is [#95](https://github.com/agustin18/fastapi-cache/issues/95).
 
 **0.5.0 release record:** #67/#68 closed; #69 Phase A [#80](https://github.com/agustin18/fastapi-cache/pull/80)
@@ -37,18 +38,18 @@ records: [release notes](docs/releases/RELEASE_NOTES_0.8.0.md),
 `#111`, `#112`, `#45` and `#102` remain open residual scopes; no automatic
 tenant isolation or performance certification is claimed.
 
-## 0.9.0 — promotion candidate, not published
+## 0.9.0 — published 2026-11-28
 
-0.9.0 stages opt-in `exclude_params` key filtering (#49), opt-in app-scoped
-tag invalidation for bounded InMemory and standalone Redis (#97), the
-experimental DynamoDB direct-read TTL correction (#45), and the integrated
-V1b installed qualification. The promotion records are [release notes](docs/releases/RELEASE_NOTES_0.9.0.md),
-[candidate checklist](docs/releases/RELEASE_CANDIDATE_0.9.0.md) and
-[staging status](docs/releases/RELEASE_STATUS_0.9.0.md). Published 0.8.0
-remains the current release and its artifacts remain immutable. Publication
-is pending final source freeze, Phase B, a fresh security delta, exact-artifact
-review and separate registry authorization. Redis tags remain unpublished.
-`#49`, `#97`, `#53`, `#100`, `#102`, `#111` and `#112` remain open residual scopes.
+0.9.0 ships opt-in `exclude_params` key filtering (#49), app-scoped tag
+invalidation for bounded InMemory and qualified standalone Redis (#97), the
+experimental DynamoDB direct-read TTL correction (#45), and integrated V1b
+evidence. The release records are [release notes](docs/releases/RELEASE_NOTES_0.9.0.md),
+[checklist](docs/releases/RELEASE_CANDIDATE_0.9.0.md) and
+[status/provenance](docs/releases/RELEASE_STATUS_0.9.0.md). The 25-job Phase B,
+TestPyPI/PyPI parity, exact hashes and security delta are recorded there.
+Redis tags require the documented standalone profile; no Cluster, Sentinel,
+TLS, HA, retry/repair or tenant autodetection is claimed. `#49`, `#97`, `#53`,
+`#100`, `#102`, `#111` and `#112` remain open residual scopes.
 
 ## 0.7.2 — Python 3.14 compatibility published 2026-11-25
 
@@ -84,21 +85,16 @@ application-owned hidden tenant/context/cardinality limitations and future
 reproducible package-controlled issues. No independent consumer quota,
 third-party security certification or hosted-docs requirement applies.
 
-## Post-0.8.0 open work
+## Post-0.9.0 open work
 
-K1 (#159) and CI separation (#160) are merged in development source, not
-published as 0.9.0. [T0 tags contract](docs/architecture/TAG_INVALIDATION_T0.md) accepted and
-merged in [#161](https://github.com/agustin18/fastapi-cache/pull/161).
-T1a private InMemory primitives (#164) and T1b public integration (#165)
-are merged in development. [T2a Redis protocol](docs/architecture/TAG_INVALIDATION_T2A.md) accepted in
-#166 and V1a local installed evidence merged in #167. The single-attempt transport (#168), combined T2b Lua storage/indexes
-and decorator/handle integration (#169, c099d9d), and [V1b integrated qualification](docs/architecture/TAG_INVALIDATION_V1B.md)
-(#170, 856443f) are merged. The 0.9.0 promotion records are prepared; final
-source freeze, Phase B, security delta and separate release authorization
-remain pending. Redis tags remain unpublished. Keep #49/#97 open through publication.
-Experimental DynamoDB TTL correction [#162](https://github.com/agustin18/fastapi-cache/pull/162)
-is merged in development; #45 remains open for lifecycle, unsupported clear
-and real-service evidence. No capability promotion.
+K1 (#159), CI separation (#160), T0 (#161), T1a (#164), T1b (#165), T2a
+(#166), V1a (#167), T2b.1 (#168), T2b (#169), V1b (#170) and the 0.9.0
+promotion are complete and published. [T0 tags contract](docs/architecture/TAG_INVALIDATION_T0.md)
+remains open for its residual scope; #49/#97 remain open through their
+documented limits. Experimental DynamoDB TTL correction [#162](https://github.com/agustin18/fastapi-cache/pull/162)
+is published in 0.9.0, but #45 remains open for lifecycle, unsupported clear
+and real-service evidence. No capability promotion beyond the documented
+0.9.0 profile.
 
 **0.8.0 published:** C1–C4 are merged, tagged `v0.8.0` and published with exact Phase B, TestPyPI and PyPI evidence. #99/#111/#112 implementation scopes are merged, while
 their broader residual issues remain open. #53 privacy and #100 descriptive
@@ -138,7 +134,7 @@ The following other tracks remain candidates, not delivery promises:
 |---|---|---|
 | **0.7.2 (published)** | #51 standard CPython 3.14 compatibility only | Completed qualification and exact-artifact gates; unchanged existing APIs, key/ETag/serialization behavior and legacy support |
 | **0.8.0 (published)** | #99 app-scoped lifecycle/config with #111 backend and #112 error/serialization contracts | Backward-compatible opt-in, explicit ownership and cancellation; no promised automatic tenant isolation |
-| **0.9.0 (candidate, unpublished)** | #97 tags and #49 safe parameter filtering | Explicit opt-in, tenant-safe keys, TTL index/race tests and independently reviewed invalidation scope |
+| **0.9.0 (published)** | #97 tags and #49 safe parameter filtering | Explicit opt-in, bounded indexes, TTL index/race tests and reviewed invalidation scope |
 | **Later, if justified** | #98 bounded stale | Separate threat model, expiry, failure and cancellation contract; no stale-safety promise |
 | **1.0.0** | Public API and maintenance-contract maturity | Support duration decision separate; do not promise 24 months without sustainable maintenance |
 

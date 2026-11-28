@@ -1,15 +1,26 @@
 # Roadmap: what is next?
 
-**0.8.0 is published.** [fastapi-cache-stable 0.8.0](reference/releases.md)
-was released 2026-11-26 with opt-in app-scoped configuration/lifecycle, backend
-contracts, failure policies and installed isolation evidence. The legacy
-singleton default remains compatible. `stable` contains subsequent development
-changes; merged source does not imply a published distribution. This page describes proposals, not
-a shipping date, certification or approval to publish.
+**0.9.0 is published.** [fastapi-cache-stable 0.9.0](reference/releases.md)
+was released 2026-11-28 with opt-in safe parameter filtering, app-scoped tags,
+the experimental DynamoDB TTL correction and integrated V1b evidence. The
+legacy singleton default and ordinary Redis behavior remain compatible.
+`stable` contains subsequent documentation; merged source does not imply a
+published distribution. This page describes proposals, not a shipping date,
+certification or approval to publish.
+
+## 0.9.0 release status (2026-11-28)
+
+0.9.0 ships opt-in `exclude_params` and app-scoped tags for bounded InMemory
+and the qualified standalone Redis profile. Redis tags require redis-py 5.2.1,
+Redis 7.4 standalone, finite socket timeout and `noeviction`; no Cluster,
+Sentinel, TLS, HA, retry/repair or tenant autodetection is claimed. V1b
+installed and descriptive evidence is merged; #49/#97 and their residual
+scopes remain open. The 25-job Phase B, TestPyPI/PyPI parity and provenance
+are recorded in the [release evidence](reference/releases.md).
 
 ## 0.8.0 release status (2026-11-26)
 
-0.8.0 ships opt-in `CacheConfig`/`CacheHandle`, backend contracts and
+0.8.0 shipped opt-in `CacheConfig`/`CacheHandle`, backend contracts and
 `CacheFailurePolicy`; existing singleton users keep the default. C4 evidence
 is descriptive and #100 remains open; no performance certification is claimed.
 The 25-job Phase B, TestPyPI/PyPI parity and provenance are recorded in the
@@ -31,9 +42,9 @@ or threshold is inferred from that evidence. #100 remains open.
 
 [Historical 0.7.0 execution plan and evidence boundaries](plan-0-7.md).
 
-## Next priority: 0.9
+## Next priorities
 
-The next track is [#97](https://github.com/agustin18/fastapi-cache/issues/97) tag invalidation and [#49](https://github.com/agustin18/fastapi-cache/issues/49) safe parameter filtering, with the remaining #53/#100/#111/#112 residual scopes kept explicit. K1 is merged in development ([#159](https://github.com/agustin18/fastapi-cache/pull/159)); the T0 tag contract is accepted ([#161](https://github.com/agustin18/fastapi-cache/pull/161)). T1a internal InMemory primitives are merged ([#164](https://github.com/agustin18/fastapi-cache/pull/164)); T1b public integration is merged in development ([#165](https://github.com/agustin18/fastapi-cache/pull/165)). The Redis protocol was accepted in [#166](https://github.com/agustin18/fastapi-cache/pull/166) and local installed evidence merged in [#167](https://github.com/agustin18/fastapi-cache/pull/167). The private transport ([#168](https://github.com/agustin18/fastapi-cache/pull/168)), standalone Redis tags implementation ([#169](https://github.com/agustin18/fastapi-cache/pull/169)) and integrated V1b qualification ([#170](https://github.com/agustin18/fastapi-cache/pull/170)) are merged in development. The 0.9.0 promotion records are prepared; final source freeze, Phase B and separate release authorization remain pending. Redis tags are not published. Neither K1 nor tags is published in 0.8.0. The experimental DynamoDB TTL fix ([#162](https://github.com/agustin18/fastapi-cache/pull/162)) is merged in development; no capability promotion.
+0.9.0 is published. [#97](https://github.com/agustin18/fastapi-cache/issues/97) tags and [#49](https://github.com/agustin18/fastapi-cache/issues/49) filtering remain open for their documented residual scopes; [#53](https://github.com/agustin18/fastapi-cache/issues/53) hidden context, [#100](https://github.com/agustin18/fastapi-cache/issues/100) descriptive performance, [#102](https://github.com/agustin18/fastapi-cache/issues/102) advanced Redis profiles and [#111](https://github.com/agustin18/fastapi-cache/issues/111)/[#112](https://github.com/agustin18/fastapi-cache/issues/112) broader contracts remain open. The experimental DynamoDB TTL correction ([#162](https://github.com/agustin18/fastapi-cache/pull/162)) is published in 0.9.0 but DynamoDB remains experimental. No further release date or scope is promised here.
 
 [#51](https://github.com/agustin18/fastapi-cache/issues/51) is completed for standard CPython 3.14 in published 0.7.2. Final Phase B passed 25/25 jobs; see the [release evidence](reference/releases.md). Python 3.8–3.10 remain functional legacy targets; 3.11–3.14 are the security target. Free-threaded 3.14t and 3.15 are outside scope; Memcached and DynamoDB remain experimental. Each future release still requires fresh exact-artifact evidence and separate authorization.
 
@@ -42,7 +53,7 @@ The next track is [#97](https://github.com/agustin18/fastapi-cache/issues/97) ta
 | Target | Candidate features | Mandatory design or quality boundary |
 |---|---|---|
 | 0.8.0 (published 2026-11-26) | #99 app scope, #111 backend contracts, #112 failure policies and #53/#100 C4 evidence | Backward-compatible opt-in, explicit ownership, cancellation and no automatic tenant isolation |
-| 0.9 (candidate, unpublished) | #97 tags and #49 safe filtering | Tenant-safe keys, bounded indexes, race/TTL tests and reviewed invalidation scope |
+| 0.9.0 (published 2026-11-28) | #97 tags and #49 safe filtering with #45 DynamoDB TTL correction | Bounded indexes, race/TTL tests, conservative bypass and reviewed invalidation scope |
 | Later, if justified | #98 bounded stale | Separate expiry, failure and cancellation contract; no stale-safety promise |
 | 1.0 | Public API and support-policy maturity | Explicit ongoing maintenance commitment and independent review |
 
@@ -60,7 +71,7 @@ maintenance tracks, not automatic additions to 0.9. Local single-flight
 A *smaller*, evidence-backed next release is preferable to shipping unsafe
 concurrency, observability or distributed behavior by a date.
 
-The authoritative published [0.8.0 provenance](reference/releases.md),
+The authoritative published [0.9.0 provenance](reference/releases.md),
 [compatibility](reference/compatibility.md) and
 [security/tenant limits](guides/privacy.md) are unchanged. Docs on `stable`
 must describe only shipped behavior; future proposals must not be described

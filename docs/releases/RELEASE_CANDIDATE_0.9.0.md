@@ -1,9 +1,9 @@
 # 0.9.0 release candidate — promotion checklist
 
-**Status:** promotion candidate, not published. This checklist prepares the
-0.9.0 source and documentation; it does not authorize a tag, Phase B
-execution or registry upload. Published 0.8.0 remains the current release and
-its artifacts stay immutable.
+**Status:** published 2026-11-28. This checklist is retained as the final
+pre-release and promotion record. The immutable `v0.9.0` source remains
+`1233c0ae3bde4f96996b496c4e45e3431bd40f35`; later docs/provenance commits do not
+change the released artifact.
 
 ## Scope
 
@@ -33,7 +33,14 @@ its artifacts stay immutable.
 | T2b | `c099d9d` |
 | V1b | `856443f` |
 | DynamoDB TTL | `93b9184` |
-| Final source SHA | Pending promotion merge and freeze |
+| Final source SHA | `1233c0ae3bde4f96996b496c4e45e3431bd40f35` |
+| Promotion merge | `1233c0a` |
+| Annotated tag | `v0.9.0` (tag object `5c58c0424f8ebbbeccde42a1bc92fe73417c6557`) |
+| Phase B | [run 46197054217](https://github.com/agustin18/fastapi-cache/actions/runs/46197054217), 25/25 |
+| TestPyPI | [run 46197570306](https://github.com/agustin18/fastapi-cache/actions/runs/46197570306) |
+| PyPI | [run 46197724665](https://github.com/agustin18/fastapi-cache/actions/runs/46197724665) |
+| Wheel SHA-256 | `6b659873f19fc70e8ad878d35cf5ea4411b13c756e7a4098da0890d3053a222a` |
+| Sdist SHA-256 | `8156a9280cbc61c4b4ef7d3a958a77ea2f94f10c64f45a193236a0215b3369bd` |
 
 ## Risk and residual scope
 
@@ -62,12 +69,12 @@ must be run explicitly through `workflow_dispatch`.
 - [x] Release notes, candidate checklist and staging status prepared.
 - [x] V1b installed/performance workflow passed on the merged source; the
   manual idle-horizon probe remains separate.
-- [ ] Review release notes and risk matrix.
-- [ ] Final source SHA and manual Phase B on that exact source.
-- [ ] Fresh authenticated Dependabot delta and independent wheel/sdist review.
-- [ ] TestPyPI exact-byte check.
-- [ ] Separate PyPI authorization, annotated `v0.9.0` tag and GitHub Release.
-- [ ] Published-byte verification, docs deployment and provenance record.
+- [x] Review release notes and risk matrix.
+- [x] Final source SHA and manual Phase B on that exact source.
+- [x] Fresh authenticated Dependabot delta and independent wheel/sdist review.
+- [x] TestPyPI exact-byte check.
+- [x] Separate PyPI authorization, annotated `v0.9.0` tag and GitHub Release.
+- [x] Published-byte verification, docs deployment and provenance record.
 
 ## Publication sequence
 
