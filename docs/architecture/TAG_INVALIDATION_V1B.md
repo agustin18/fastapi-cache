@@ -33,7 +33,8 @@ range or HA/TLS/Cluster support claim.
 Rollback probe runs three separate interpreter processes for each
 candidate format and Python: published seed in DB13, candidate migration
 to fresh DB14, published rollback to DB13 after candidate drain.
-Verify MISS/HIT, tag-set separation and invalidation, zero tickets,
+Verify identical ordinary physical key bytes and readable raw values across
+versions, MISS/HIT, tag-set separation and invalidation, zero tickets,
 namespace clear before rollback so old cached revisions cannot resurface.
 Offline cleanup of only candidate reserved namespace/family retains
 foreign sentinel; no mixed-version writers or FLUSHDB. Verify both

@@ -148,6 +148,7 @@ jobs:
               "$a" -I "$root/v1b_rollback.py" --stage published-seed --expected-version 0.8.0 --output "evidence/$kind-rollback-1.json"
               "$py" -I "$root/v1b_rollback.py" --stage candidate-seed --expected-version "$candidate_version" --output "evidence/$kind-rollback-2.json"
               "$a" -I "$root/v1b_rollback.py" --stage published-rollback --expected-version 0.8.0 --output "evidence/$kind-rollback-3.json"
+              "$py" -I -c 'import json,sys; from pathlib import Path; rows=[json.loads(Path(p).read_text()) for p in sys.argv[1:]]; assert len({r["ordinary_physical_key"] for r in rows})==1; assert [r["stage"] for r in rows]==["published-seed","candidate-seed","published-rollback"]' "evidence/$kind-rollback-1.json" "evidence/$kind-rollback-2.json" "evidence/$kind-rollback-3.json"
             )
           done
       - name: Upload evidence

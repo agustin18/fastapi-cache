@@ -15,6 +15,7 @@ from redis.asyncio import Redis
 
 import fastapi_cache
 from fastapi_cache import CacheConfig, CacheHandle
+from fastapi_cache.app import _physical_key
 from fastapi_cache.backends.redis import RedisBackend
 from fastapi_cache.decorator import cache
 
@@ -65,7 +66,10 @@ async def run(stage: str) -> Dict[str, Any]:
     options: Dict[str, Any] = {"enable_tags": True} if candidate else {}
     backend = RedisBackend(client, **options)
     app = FastAPI()
-    handle = CacheHandle(CacheConfig(backend, scope_id="v1b-rollback", expire=3600))
+    config = CacheConfig(backend, scope_id="v1b-rollback", expire=3600)
+    handle = CacheHandle(config)
+    plain_key = _physical_key(config, "orders", "v1b-rollback-key")
+    plain_bytes = plain_key.encode("ascii")
     calls = 0
 
     @app.get("/value")
@@ -93,6 +97,8 @@ async def run(stage: str) -> Dict[str, Any]:
         elif stage == "candidate-seed":
             require(not await new.dbsize(), "Candidate database must be fresh")
             require(await old.get(GUARD) == b"retain", "Published DB changed")
+            require(await keys(old, SCOPE + "*") == [plain_bytes], "Published key bytes changed")
+            require(json.loads(await old.get(plain_key)) == {"revision": "published-seed"}, "Published value changed")
             await new.set(GUARD, b"retain")
         elif stage == "published-rollback":
             # Old version is never allowed to mutate candidate storage.
@@ -100,6 +106,10 @@ async def run(stage: str) -> Dict[str, Any]:
             # writers, so old values cannot reappear following migration.
             require(len(await keys(new, ROOT + "*")) == 7, "Expected drained candidate metadata")
             require(len(await keys(new, SCOPE + "*")) == 2, "Expected candidate entries")
+            require(plain_bytes in await keys(new, SCOPE + "*"), "Candidate changed ordinary app key")
+            require(json.loads(await new.get(plain_key)) == {"revision": "candidate-seed"}, "Candidate ordinary value changed")
+            require(await keys(old, SCOPE + "*") == [plain_bytes], "Old key changed")
+            require(json.loads(await old.get(plain_key)) == {"revision": "published-seed"}, "Old value unexpectedly changed")
             require(await handle_clear_after_start(handle, app) == 1, "Old namespace not cleared")
         else:
             raise RuntimeError("Unknown rollback stage")
@@ -120,6 +130,8 @@ async def run(stage: str) -> Dict[str, Any]:
                 require((await http.get("/tagged")).headers["X-FastAPI-Cache"] == "MISS", "Tagged value resurrected")
         await handle.aclose()
         require(await client.get(GUARD) == b"retain", "Unrelated value deleted")
+        require(plain_bytes in await keys(client, SCOPE + "*"), "Ordinary key identity changed")
+        require(json.loads(await client.get(plain_key)) == {"revision": stage}, "Ordinary raw bytes not compatible")
         if candidate:
             require(await new.hget(ROOT + "control", "tickets") == b"0", "Undrained tickets")
         if stage == "published-rollback":
@@ -132,7 +144,8 @@ async def run(stage: str) -> Dict[str, Any]:
             require(await new.get(GUARD) == b"retain" and await new.dbsize() == 1,
                     "Rollback cleanup touched foreign data")
         result = {"stage": stage, "calls": calls, "old_dbsize": await old.dbsize(),
-                  "new_dbsize": await new.dbsize(), "version": version("fastapi-cache-stable")}
+                  "new_dbsize": await new.dbsize(), "version": version("fastapi-cache-stable"),
+                  "ordinary_physical_key": plain_key}
         if stage == "published-rollback":
             old_keys = await keys(old, SCOPE + "*")
             require(len(old_keys) == 1, "Unexpected old rollback key count")

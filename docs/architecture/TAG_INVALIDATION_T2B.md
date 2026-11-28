@@ -1,8 +1,8 @@
 # T2b — Redis tagged invalidation candidate (unpublished)
 
 Refs #97, #95, #53, #100, #111, #112, #102. T2a accepted #166,
-transport #168 merged at 383d081. This PR combines remaining Lua,
-backend, app and HTTP integration. Not release signoff.
+transport #168 merged at 383d081; Lua, backend, app and HTTP integration
+merged #169 at c099d9d. Not released or release signoff.
 
 Explicit RedisBackend(redis, enable_tags=True) uses the qualified private
 transport; redis-py 5.2.1, Redis 7.4 standalone primary, RESP2 binary TCP,
@@ -48,4 +48,5 @@ evidence includes measured worst-case invalidation latency, full idle
 horizon, version rollback and all installed Python lanes in V1b.
 Source tests additionally inject bootstrap/deadline failures, exercise
 an independent child process and accelerate expiry of an empty family.
-Do not infer release readiness from passing source tests.
+[V1b integrated qualification](TAG_INVALIDATION_V1B.md) is required before
+staging. Do not infer release readiness from passing source tests.
