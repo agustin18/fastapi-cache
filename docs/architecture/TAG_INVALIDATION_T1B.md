@@ -44,5 +44,5 @@ contract and merged T1a; merged in #165 (7747f4b), unpublished. No Redis tags.
 - No automatic tenant isolation. Identity-aware custom builders still
   required for authenticated opt-in. No revocation of in-flight responses
   or intermediary caches; rotate namespace or clear/drain on migration
-  and rollback. T2 Redis protocol/implementation and V1 installed evidence
-  remain separate gates. CI is not independent approval or publication.
+  and rollback. T2b and V1b are merged; release staging remains a separate
+  gate. CI is not independent approval or publication.

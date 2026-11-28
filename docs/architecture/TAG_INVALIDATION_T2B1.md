@@ -1,6 +1,6 @@
 # T2b.1 — private Redis single-attempt transport
 
-T2a was accepted and merged in #166 (fb9179c). V1a merged #167.
+T2a was accepted and merged in #166 (fb9179c). V1a merged #167; V1b merged #170.
 This first implementation slice deliberately has no RedisBackend API
 or decorator integration. It is not Redis tag support or release signoff.
 
@@ -32,7 +32,7 @@ attempt socket abort, preserve original error and log sanitized failure.
 No replay. Server errors, disconnect,
 timeout and cancellation propagate. A lost response can mean committed.
 Preflight cannot defend against a privileged administrator racing commands.
-Per-operation qualification adds round trips; V1b must measure this cost.
+Per-operation qualification adds round trips; V1b measured this cost descriptively.
 
 Tests exercise actual RESP2 socket frames with retries configured on the
 borrowed client and controlled loss of reply, timeout and cancellation.
@@ -45,5 +45,5 @@ installed matrix yet. Results NOT RUN until exact-HEAD CI.
 
 Merged in #168 (383d081). The remaining Lua protocol and public integration
 are combined in T2b; see [T2b candidate](TAG_INVALIDATION_T2B.md).
-V1b integrated qualification follows. No Redis tag feature is exposed
+V1b integrated qualification is merged. No Redis tag feature is published
 by the transport slice itself.

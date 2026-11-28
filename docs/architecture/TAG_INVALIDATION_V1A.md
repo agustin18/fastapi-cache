@@ -1,9 +1,9 @@
 # V1a — local installed qualification (candidate, not release signoff)
 
 Refs #97, #49, #53, #100, #111, #112. T1b #165 is merged in development.
-V1a merged #167 (1c660df). [V1b](TAG_INVALIDATION_V1B.md) remains required
-on the integrated candidate after merged T2b #169. No runtime,
-dependency, version, published API or prior release changes.
+V1a merged #167 (1c660df). [V1b](TAG_INVALIDATION_V1B.md) merged #170
+(856443f). No runtime, dependency, version, published API or prior
+release changes in this qualification track.
 
 ## Installed correctness
 

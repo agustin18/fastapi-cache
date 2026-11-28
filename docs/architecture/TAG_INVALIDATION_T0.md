@@ -190,6 +190,6 @@ SCAN on a hot path. Do not alter legacy Redis key bytes or clear behavior.
 
 The T0 review accepted API spelling, app-only bounded-local T1, OR semantics, live
 counts, tag-set key isolation, scope-wide fence and explicit bounds for
-runtime implementation. T1a and T1b are merged in development; T2 still requires independent design and implementation review. T2 remains contingent on a separately reviewed
-Redis protocol for atomicity, expiry, memory, errors and rollback.
-No claim that this accepted design is a release signoff. #97 stays open.
+runtime implementation. T1a and T1b are merged in development; T2b and V1b
+are merged as well. 0.9.0 staging is prepared but not released. No claim that
+this accepted design is a release signoff. #97 stays open.
