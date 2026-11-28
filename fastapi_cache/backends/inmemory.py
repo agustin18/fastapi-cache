@@ -158,6 +158,16 @@ class InMemoryBackend(Backend):
                 self._tag_loop is not None and self._tag_loop is not loop
             ) or any(active is not loop for active in self._active_loops):
                 raise _TagLoopError("Tagged backend belongs to another event loop")
+            if (
+                self._tag_loop is None
+                and not self._active_loops
+                and self._lock is not None
+                and not self._lock.locked()
+            ):
+                # No admitted operations or waiters: discard an idle lock
+                # that may have been bound to an earlier legacy event loop
+                # (notably CPython 3.8). Keep the payload and indexes.
+                self._lock = None
             self._tag_loop = loop
 
     @asynccontextmanager

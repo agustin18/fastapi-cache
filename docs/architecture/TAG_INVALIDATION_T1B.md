@@ -21,7 +21,9 @@ contract and merged T1a; subject to independent audit. No Redis tags.
 - First tag operation permanently pins the bounded backend to the current
   event loop, including raw get/set/clear and other handles. Admission
   tracking under a thread mutex prevents binding while foreign operations
-  are pending; mutex never held across await. Sequential use of the same
+  are pending; mutex never held across await. An idle lock from earlier
+  untagged use is replaced on first binding when there are no admitted
+  operations or held lock. Sequential use of the same
   tagged backend from another loop is deliberately rejected even after
   handle drain. Create a new backend for another loop. Untagged bounded
   stores track admissions but do not pin; unbounded legacy path is unpinned.

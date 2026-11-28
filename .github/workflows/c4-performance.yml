@@ -7,6 +7,7 @@ on:
       - "fastapi_cache/decorator.py"
       - "fastapi_cache/key_builder.py"
       - "fastapi_cache/key_filter.py"
+      - "fastapi_cache/tags.py"
       - "fastapi_cache/coder.py"
       - "fastapi_cache/app.py"
       - "fastapi_cache/__init__.py"

@@ -278,6 +278,7 @@ def test_degraded_paths_and_ticket_cleanup(monkeypatch: pytest.MonkeyPatch, fail
 
 def test_config_validation_and_loop_binding() -> None:
     backend = InMemoryBackend(max_entries=4)
+    tickets = []
 
     async def first() -> None:
         app = FastAPI()
@@ -290,6 +291,10 @@ def test_config_validation_and_loop_binding() -> None:
             with pytest.raises(CacheScopeError):
                 await handle.invalidate_tags("a", namespace=namespace)  # type: ignore[arg-type]
         assert await handle.invalidate_tags("a") == 0
+        _, _, ticket = await backend._tag_lookup("scope:ns:key", ("a",))
+        assert ticket is not None
+        backend._tag_release(ticket)
+        tickets.append(ticket)
         await handle.aclose()
         with pytest.raises(CacheScopeError):
             await handle.invalidate_tags("a")
@@ -308,6 +313,8 @@ def test_config_validation_and_loop_binding() -> None:
             await backend.set("key", b"value")
         with pytest.raises(_TagLoopError):
             await backend.clear()
+        with pytest.raises(_TagLoopError):
+            backend._tag_release(tickets[0])
         await handle.aclose()
         assert not backend._active_loops
 
@@ -378,3 +385,33 @@ def test_binding_cannot_race_foreign_pending_operation() -> None:
         backend._tag_release(ticket)
 
     asyncio.run(valid())
+
+
+def test_redis_tag_configuration_is_rejected_without_io() -> None:
+    pytest.importorskip("redis")
+    from redis.asyncio import Redis
+
+    from fastapi_cache.backends.redis import RedisBackend
+
+    async def verify() -> None:
+        redis = Redis.from_url("redis://127.0.0.1:1", decode_responses=False)
+        app = FastAPI()
+        handle = CacheHandle(CacheConfig(RedisBackend(redis), scope_id="a", expire=60))
+
+        @app.get("/value")
+        @cache(scope="app", tags=["a"])
+        async def value() -> int:
+            raise AssertionError("must not invoke")
+
+        await handle.start(app)
+        try:
+            with pytest.raises(CacheScopeError, match="bounded InMemory"):
+                await handle.invalidate_tags("a")
+            async with _client(app) as client:
+                with pytest.raises(CacheScopeError, match="bounded InMemory"):
+                    await client.get("/value")
+        finally:
+            await handle.aclose()
+            await redis.close()
+
+    asyncio.run(verify())
