@@ -328,6 +328,8 @@ class InMemoryBackend(Backend):
                     ticket.valid = False
             elif key and key.startswith(scope + ":"):
                 ticket.valid = False
+            elif not key:
+                ticket.valid = False
 
     async def clear(self, namespace: Optional[str] = None, key: Optional[str] = None) -> int:
         count = 0

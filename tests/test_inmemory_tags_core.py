@@ -119,10 +119,16 @@ def test_fence_empty_invalidation_clear_and_new_admission(monkeypatch: pytest.Mo
             assert not await backend._tag_store(pending, b"stale", 30)
             backend._tag_release(pending)
         pending = await admit(backend)
+        foreign_pending = await admit(backend, OTHER + ":catalog:key")
         await backend.clear()
         await backend.clear(namespace=OTHER)
-        assert await backend._tag_store(pending, b"fresh", 30)
+        assert not await backend._tag_store(pending, b"stale", 30)
+        assert not await backend._tag_store(foreign_pending, b"stale", 30)
         backend._tag_release(pending)
+        backend._tag_release(foreign_pending)
+        fresh = await admit(backend, refresh=True)
+        assert await backend._tag_store(fresh, b"fresh", 30)
+        backend._tag_release(fresh)
 
     asyncio.run(verify())
 
