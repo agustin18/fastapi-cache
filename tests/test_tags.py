@@ -2,7 +2,7 @@
 
 import asyncio
 import threading
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 import httpx
 import pytest
@@ -12,7 +12,7 @@ from starlette.requests import Request
 from fastapi_cache import CacheConfig, CacheFailurePolicy, CacheHandle, CacheScopeError
 from fastapi_cache.app import _physical_key
 from fastapi_cache.backends import inmemory
-from fastapi_cache.backends.inmemory import InMemoryBackend, _TagLoopError
+from fastapi_cache.backends.inmemory import InMemoryBackend, _TagLoopError, _TagTicket
 from fastapi_cache.coder import JsonCoder
 from fastapi_cache.decorator import cache
 from fastapi_cache.tags import normalize_tags, tagged_digest
@@ -122,7 +122,7 @@ def test_filter_vary_and_auth_bypass() -> None:
         backend = InMemoryBackend(max_entries=10)
         app = FastAPI()
         handle = CacheHandle(CacheConfig(backend, scope_id="a", expire=60))
-        calls = []
+        calls: List[object] = []
 
         @app.get("/value")
         @cache(handle=handle, tags=["a"], exclude_params=["db"], vary_headers=["X-Region"])
@@ -160,7 +160,7 @@ def test_fenced_http_miss_never_emits_validator(operation: str) -> None:
         backend = InMemoryBackend(max_entries=10)
         handle = CacheHandle(CacheConfig(backend, scope_id="a", expire=60))
         admitted, release = asyncio.Event(), asyncio.Event()
-        calls = []
+        calls: List[int] = []
 
         @app.get("/value")
         @cache(scope="app", tags=["a"])
@@ -278,7 +278,7 @@ def test_degraded_paths_and_ticket_cleanup(monkeypatch: pytest.MonkeyPatch, fail
 
 def test_config_validation_and_loop_binding() -> None:
     backend = InMemoryBackend(max_entries=4)
-    tickets = []
+    tickets: List[_TagTicket] = []
 
     async def first() -> None:
         app = FastAPI()
@@ -413,5 +413,38 @@ def test_redis_tag_configuration_is_rejected_without_io() -> None:
         finally:
             await handle.aclose()
             await redis.close()
+
+    asyncio.run(verify())
+
+
+def test_authenticated_custom_builder_and_private_http() -> None:
+    async def verify() -> None:
+        backend = InMemoryBackend(max_entries=10)
+        app = FastAPI()
+        handle = CacheHandle(CacheConfig(backend, scope_id="a", expire=60))
+
+        def identity(*args: Any, **kwargs: Any) -> str:
+            return kwargs["request"].headers.get("X-Identity", "")
+
+        @app.get("/value")
+        @cache(scope="app", tags=["a"], cache_authenticated=True, key_builder=identity)
+        async def value(request: Request) -> str:
+            return request.headers["X-Identity"]
+
+        await handle.start(app)
+        async with _client(app) as client:
+            for identity_value in ("one", "two"):
+                headers = {"X-Identity": identity_value, "Authorization": "Bearer dummy"}
+                result = await client.get("/value", headers=headers)
+                assert result.json() == identity_value
+                assert result.headers["X-FastAPI-Cache"] == "MISS"
+                assert result.headers["Cache-Control"] == "private, no-store"
+                hit = await client.get("/value", headers=headers)
+                assert hit.json() == identity_value
+                assert hit.headers["X-FastAPI-Cache"] == "HIT"
+                assert hit.headers["Cache-Control"] == "private, no-store"
+            assert await handle.invalidate_tags("a") == 2
+        assert not backend._tag_tickets
+        await handle.aclose()
 
     asyncio.run(verify())
