@@ -4,9 +4,10 @@ import asyncio
 import hashlib
 import math
 import re
+import sys
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Iterator, Optional, Tuple, Type
+from typing import TYPE_CHECKING, Iterator, Optional, Tuple, Type, Union, cast
 
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -18,6 +19,9 @@ from fastapi_cache.failure import CacheFailurePolicy
 from fastapi_cache.key_builder import default_key_builder
 from fastapi_cache.tags import normalize_tags, tagged_digest
 from fastapi_cache.types import Backend, KeyBuilder
+
+if TYPE_CHECKING:
+    from fastapi_cache.backends.redis import RedisBackend
 
 _ROOT = "__fastapi_cache_app_v1__"
 _SLOT = "_fastapi_cache_app_handle_v1"
@@ -60,15 +64,22 @@ def _physical_key(
     return f"{_scope_prefix(config.scope_id)}:{_hash_text(namespace)}:{digest}"
 
 
-def _require_tag_backend(config: "CacheConfig") -> InMemoryBackend:
+def _require_tag_backend(config: "CacheConfig") -> Union[InMemoryBackend, "RedisBackend"]:
     backend = config.backend
-    if type(backend) is not InMemoryBackend or backend.max_entries is None:
-        raise CacheScopeError("Tags require an exact bounded InMemory backend")
-    try:
-        backend._bind_tag_loop()
-    except _TagLoopError:
-        raise CacheScopeError("Tagged backend belongs to another event loop") from None
-    return backend
+    if type(backend) is InMemoryBackend and backend.max_entries is not None:
+        try:
+            backend._bind_tag_loop()
+        except _TagLoopError:
+            raise CacheScopeError("Tagged backend belongs to another event loop") from None
+        return backend
+    # No optional Redis import for local/legacy installations. Exact
+    # class identity is checked before any adapter-private operation.
+    redis_cls = getattr(sys.modules.get("fastapi_cache.backends.redis"), "RedisBackend", None)
+    if type(backend) is redis_cls:
+        redis_backend = cast("RedisBackend", backend)
+        if redis_backend._tags is not None:
+            return redis_backend
+    raise CacheScopeError("Tags require an exact bounded InMemory backend or opted-in standalone Redis")
 
 
 @dataclass(frozen=True, init=False, repr=False)

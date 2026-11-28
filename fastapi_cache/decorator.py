@@ -2,10 +2,11 @@ import hashlib
 import logging
 import re
 import sys
-from contextlib import ExitStack
+from contextlib import AsyncExitStack
 from functools import wraps
 from inspect import Parameter, Signature, isawaitable, iscoroutinefunction
 from typing import (
+    TYPE_CHECKING,
     Awaitable,
     Callable,
     Iterable,
@@ -59,6 +60,10 @@ from fastapi_cache.key_builder import default_key_builder
 from fastapi_cache.key_filter import filtered_key, validate_exclusions
 from fastapi_cache.tags import normalize_tags, validate_tag_ttl
 from fastapi_cache.types import KeyBuilder
+
+if TYPE_CHECKING:
+    from fastapi_cache.backends._redis_tags import _RedisTicket
+    from fastapi_cache.backends.redis import RedisBackend
 
 logger: logging.Logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -439,7 +444,7 @@ def cache(
         service Depends parameters only. Callers must ensure the dependency
         cannot influence identity, authorization or response content.
 
-    :param tags: opt-in static literal tags, app scope and bounded InMemory only.
+    :param tags: opt-in static literal tags, app scope, bounded InMemory or qualified opted-in Redis.
         Positive effective TTL required; no automatic tenant isolation.
 
     :return:
@@ -496,8 +501,8 @@ def cache(
         return_type = get_typed_return_annotation(func)
 
         async def invoke(
-            config: Optional[CacheConfig], cleanup: Optional[ExitStack],
-            tag_backend: Optional[InMemoryBackend], tag_expire: int,
+            config: Optional[CacheConfig], cleanup: Optional[AsyncExitStack],
+            tag_backend: Optional[Union[InMemoryBackend, "RedisBackend"]], tag_expire: int,
             /, *args: P.args, **kwargs: P.kwargs
         ) -> Union[R, Response]:
             async def ensure_async_func(*args: P.args, **kwargs: P.kwargs) -> R:
@@ -648,7 +653,7 @@ def cache(
                 policy.strict_read or policy.conservative_write or policy.recover_json
             )
             strict_failure = False
-            ticket: Optional[_TagTicket] = None
+            ticket: Optional[Union[_TagTicket, "_RedisTicket"]] = None
             try:
                 if tag_backend is None:
                     ttl, cached = await backend.get_with_ttl(cache_key)
@@ -657,9 +662,13 @@ def cache(
                         cache_key, normalized_tags, refresh="no-cache" in request_cache_control,
                     )
                     if ticket is not None:
-                        # Tagged invoke always owns an ExitStack, unwound
-                        # before the handle lease, including cancellation.
-                        cast(ExitStack, cleanup).callback(tag_backend._tag_release, ticket)
+                        # Cleanup precedes the handle lease exit. Local release
+                        # remains synchronous; Redis cleanup is best effort.
+                        stack = cast(AsyncExitStack, cleanup)
+                        if isinstance(tag_backend, InMemoryBackend):
+                            stack.callback(tag_backend._tag_release, cast(_TagTicket, ticket))
+                        else:
+                            stack.push_async_callback(tag_backend._tag_release, cast("_RedisTicket", ticket))
             except Exception as exc:
                 if policy_enabled:
                     category = _read_error_category(backend, exc)
@@ -736,7 +745,11 @@ def cache(
                 try:
                     if tag_backend is None:
                         await backend.set(cache_key, to_cache, effective_expire)
-                    elif not await tag_backend._tag_store(cast(_TagTicket, ticket), to_cache, tag_expire):
+                    elif not (
+                        await tag_backend._tag_store(cast(_TagTicket, ticket), to_cache, tag_expire)
+                        if isinstance(tag_backend, InMemoryBackend)
+                        else await tag_backend._tag_store(cast("_RedisTicket", ticket), to_cache, tag_expire)
+                    ):
                         _degraded_response(
                             result, response, cache_status_header,
                             private_http_cache, normalized_vary_headers,
@@ -835,7 +848,9 @@ def cache(
                     return await invoke(config, None, None, 0, *args, **kwargs)
                 tag_expire = validate_tag_ttl(expire if expire is not None else config.expire)
                 tag_backend = _require_tag_backend(config)
-                with ExitStack() as cleanup:
+                if not isinstance(tag_backend, InMemoryBackend):
+                    validate_tag_ttl(tag_expire, maximum=3600)
+                async with AsyncExitStack() as cleanup:
                     return await invoke(config, cleanup, tag_backend, tag_expire, *args, **kwargs)
 
         # FastAPI's get_typed_signature omits the return annotation. Enabling
