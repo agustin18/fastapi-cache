@@ -1,9 +1,10 @@
-# T2a — proposed bounded standalone Redis tag protocol
+# T2a — accepted bounded standalone Redis tag protocol
 
-**PROPOSED, not approved or implemented.** Refs #97, #95, #53, #100, #111,
-#112, #102. Base 7747f4b (T1b #165 merged). Review this design before T2b.
+**Accepted for implementation in #166 (fb9179c); not implemented or released.**
+Refs #97, #95, #53, #100, #111, #112, #102. Base 7747f4b (T1b #165 merged).
+T2b requires independent code review and real Redis evidence.
 Published 0.8.0 and existing Redis behavior remain unchanged. V1a local
-installed evidence can run independently; V1b is required on integrated
+installed evidence merged in #167 (1c660df); V1b is required on integrated
 T2b. If the invariants cannot be proved, defer Redis tags explicitly
 rather than weakening T0 or publishing a distributed guarantee.
 
