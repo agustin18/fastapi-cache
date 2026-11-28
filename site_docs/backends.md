@@ -35,4 +35,4 @@ Pick based on where your FastAPI workers run. The backend affects operational be
 
 ### Before caching any response
 
-Read [privacy and tenant safety](guides/privacy.md). Neither backend automatically discovers hidden identity, permission scopes or response-varying middleware inputs. App scope is opt-in and supported for InMemory and standalone Redis; custom, Memcached and DynamoDB backends are not app-scope eligible. See the [API scope contract](reference/api.md#app-scope-and-failure-policies-published-080).
+Read [privacy and tenant safety](guides/privacy.md). Neither backend automatically discovers hidden identity, permission scopes or response-varying middleware inputs. App scope is opt-in and supported for InMemory and standalone Redis; custom, Memcached and DynamoDB backends are not app-scope eligible. See the [API scope contract](reference/api.md#app-scope-and-failure-policies-published-090).
