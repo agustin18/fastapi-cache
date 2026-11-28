@@ -246,7 +246,7 @@ elseif op=='store' then
 elseif op=='release' then
     check(hex(token,32) and hex(ARGV[10],32))
     if present==0 or inc~=ARGV[10] or not plan_ticket(token,false) then return 0 end
-    begin(deadline); apply(); finish(); return 1
+    purge(); begin(deadline); apply(); finish(); return 1
 elseif op=='invalidate' then
     local sc,n=parts(ns..':'..string.rep('0',64))
     check(sc and sc==scope and n==ns)
@@ -279,13 +279,14 @@ elseif op=='rawset' then
     check(parts(key) and not reserved(key) and string.sub(payload,1,#magic)~=magic)
     if ttl~='' then integer(ttl,1,math.floor((maxclock-now)/1000)) end
     plan_entry(key,false)
+    purge()
     if present~=0 then begin(deadline); apply() end
     if ttl=='' then redis.call('SET',key,payload) else redis.call('SET',key,payload,'EX',ttl) end
     if present~=0 then finish() end
     return 1
 elseif op=='fence' then
     if present==0 then return 0 end
-    fence(scope)
+    fence(scope); purge()
     begin(deadline); apply(); finish(); return 0
 elseif op=='clear' then
     check(#ARGV>=10 and #ARGV<=509)
@@ -303,6 +304,7 @@ elseif op=='clear' then
         end
     end
     if ttl=='1' then fence(scope) end
+    purge()
     if present~=0 then begin(deadline); apply() end
     for k in pairs(raw) do redis.call('UNLINK',k) end
     if present~=0 then finish() end

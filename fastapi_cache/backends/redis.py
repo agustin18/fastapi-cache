@@ -98,7 +98,7 @@ class RedisBackend(Backend):
                 return await self._clear_namespace(namespace)
             if key:
                 self._guard_reserved(key)
-                return await self._tags.clear([key], fence=True)
+                return await self._tags.clear([key], boundary=key)
             await self._tags.fence("")
             return 0
         if namespace:
@@ -134,10 +134,7 @@ class RedisBackend(Backend):
 
     async def _clear_batch(self, keys: List[Union[bytes, str]], namespace: str) -> int:
         if self._tags is not None:
-            # Binary keys outside the app envelope can be valid legacy
-            # keys. The opted-in protocol requires UTF-8 raw clear keys.
-            decoded = [key.decode("utf-8") if isinstance(key, bytes) else key for key in keys]
-            return await self._tags.clear(decoded, namespace=namespace)
+            return await self._tags.clear(keys, namespace=namespace)
         return await self._unlink(keys)
 
     async def _unlink(self, keys: List[Union[bytes, str]]) -> int:

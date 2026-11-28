@@ -32,7 +32,8 @@ Redis. Opted-in namespace clear fences before literal SCAN and executes
 bounded atomic batches; no-arg clear fences all tickets, payload no-op.
 An expired unobserved record may remain until bounded cleanup; no hit
 without complete record and membership. Scope fences don't delete sibling
-values. Raw clear currently requires UTF-8 keys in opted-in batches.
+values. Namespace scan batches preserve binary raw keys and enforce the literal
+byte prefix inside Lua.
 Mixed old/new writers and out-of-band changes to reserved storage are
 unsupported. No HA, Cluster, TLS or replica claims.
 
@@ -41,8 +42,9 @@ independent borrowed pools, HTTP barriers, OR counts, raw operations,
 partial family, dirty injection, incarnation loss, ticket caps and
 expiry. Dedicated workflow includes prior wire fault tests. No flush.
 Main CI supplements existing coverage with exact pinned client.
-Remaining release evidence includes worst-case entry/byte cap and
-invalidation latency, actual OOM, bootstrap/expiry-write fault injection,
-real process boundaries, cancellation at integration, idle metadata
+The suite also drives the real 4,096-entry/32,768-membership and
+64-MiB byte caps, noeviction OOM and HTTP cancellation. Remaining release
+evidence includes measured worst-case invalidation latency, bootstrap/
+expiry-write fault injection, real process boundaries, idle metadata
 expiry, version rollback and all installed Python lanes in V1b.
 Do not infer release readiness from passing source tests.

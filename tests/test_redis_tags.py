@@ -97,7 +97,9 @@ def test_real_tag_identity_fence_and_raw_operations() -> None:
         await a.set(plain, b"ordinary")
         assert await a.get_with_ttl(plain) == (-1, b"ordinary")
         assert await a.get(plain) == b"ordinary"
+        assert await b._tag_invalidate(_scope(k), _ns(k), TAG) == 0
         await a.set("t2b-raw:one", b"ordinary", 30)
+        await client.set(b"t2b-raw:\xff", b"binary")
         assert await a.get("t2b-raw:one") == b"ordinary"
         assert (await a.get_with_ttl("t2b-raw:one"))[1] == b"ordinary"
         await _put(a, k)
@@ -139,7 +141,7 @@ def test_real_tag_identity_fence_and_raw_operations() -> None:
         assert await b.get(other) == b"value"
         assert await b.clear(namespace=_scope(other)) == 1
         assert await b.get(foreign) == b"new"
-        assert await b.clear(namespace="t2b-raw") == 1
+        assert await b.clear(namespace="t2b-raw") == 2
         assert await client.hget(ROOT + ":control", "tickets") == b"0"
 
     asyncio.run(_run(scenario))
@@ -384,6 +386,129 @@ def test_opt_in_validation_and_reply_guards() -> None:
             for reply in (None, -1, 2):
                 with pytest.raises(RuntimeError, match="reply"):
                     mod._RedisTags._count(reply, 1)
+        finally:
+            await client.aclose()
+
+    asyncio.run(verify())
+
+
+def test_real_http_cancellation_and_degraded_read() -> None:
+    async def scenario(client: Any, a: Any, b: Any) -> None:
+        app = FastAPI()
+        handle = CacheHandle(CacheConfig(a, scope_id="t2b", expire=60))
+        entered, resume = asyncio.Event(), asyncio.Event()
+
+        @app.get("/value")
+        @cache(scope="app", tags=TAG, key_builder=_builder)
+        async def value() -> int:
+            entered.set()
+            await resume.wait()
+            return 1
+
+        await handle.start(app)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as http:
+            task = asyncio.create_task(http.get("/value"))
+            await asyncio.wait_for(entered.wait(), 5)
+            assert await client.hget(ROOT + ":control", "tickets") == b"1"
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert await client.hget(ROOT + ":control", "tickets") == b"0"
+            resume.set()
+            await client.hset(ROOT + ":control", "health", "dirty")
+            result = await http.get("/value", headers={"If-None-Match": "*"})
+            assert result.status_code == 200 and result.json() == 1
+            assert "ETag" not in result.headers
+            assert "no-store" in result.headers["Cache-Control"]
+        await handle.aclose()
+
+    asyncio.run(_run(scenario))
+
+
+def test_real_noeviction_oom_does_not_register() -> None:
+    async def scenario(client: Any, a: Any, b: Any) -> None:
+        from redis.exceptions import ResponseError
+
+        key = _key(a)
+        _, _, ticket = await a._tag_lookup(key, TAG)
+        assert ticket is not None
+        original = (await client.config_get("maxmemory")).get("maxmemory")
+        # Redis-py CONFIG GET response callbacks return string keys even
+        # for binary connections; use explicit numeric conversion.
+        if original is None:
+            original = (await client.config_get("maxmemory"))[b"maxmemory"]
+        try:
+            await client.config_set("maxmemory", 1)
+            with pytest.raises(ResponseError, match="(?i)(oom|maxmemory)"):
+                await a._tag_store(ticket, b"new", 60)
+        finally:
+            await client.config_set("maxmemory", int(original))
+        assert await client.get(key) is None
+        # Reconcile only if the script never marked dirty. Otherwise
+        # explicit invalidation must fail rather than fabricate success.
+        state = await client.hget(ROOT + ":control", "health")
+        if state == b"ready":
+            assert await b._tag_invalidate(_scope(key), _ns(key), TAG) == 0
+        else:
+            assert state == b"dirty"
+            with pytest.raises(ResponseError, match="integrity"):
+                await b._tag_invalidate(_scope(key), _ns(key), TAG)
+
+    asyncio.run(_run(scenario))
+
+
+def test_real_entry_membership_and_byte_budgets() -> None:
+    async def scenario(client: Any, a: Any, b: Any) -> None:
+        # Drive the real global caps through the same public transport,
+        # with small bounded batches of independent concurrent admissions.
+        tags = tuple("tag-" + str(i) for i in range(8))
+        async def fill(i: int) -> None:
+            await _put(a, _key(a, logical=str(i), tags=tags), tags=tags, expire=3600)
+
+        for start in range(0, 4096, 32):
+            await asyncio.gather(*(fill(i) for i in range(start, start + 32)))
+        key = _key(b, "overflow", tags=tags)
+        _, _, ticket = await b._tag_lookup(key, tags)
+        assert ticket is not None
+        assert not await b._tag_store(ticket, b"x", 60)
+        await b._tag_release(ticket)
+        assert await client.hget(ROOT + ":control", "entries") == b"4096"
+        assert await client.hget(ROOT + ":control", "members") == b"32768"
+        assert await b._tag_invalidate(_scope(key), _ns(key), tags) == 4096
+        assert await client.hget(ROOT + ":control", "members") == b"0"
+        assert await client.hget(ROOT + ":control", "bytes") == b"0"
+        assert await client.hget(ROOT + ":control", "tickets") == b"0"
+        # 256 * 256 KiB = 64 MiB. A distinct entry cannot exceed the
+        # global payload budget; invalidation frees it exactly.
+        value = b"x" * 262144
+        for i in range(256):
+            await _put(a, _key(a, "bytes-" + str(i)), value=value, expire=3600)
+        key = _key(b, "byte-overflow")
+        _, _, ticket = await b._tag_lookup(key, TAG)
+        assert ticket is not None
+        assert not await b._tag_store(ticket, b"x", 60)
+        await b._tag_release(ticket)
+        assert await client.hget(ROOT + ":control", "bytes") == b"67108864"
+        assert await b._tag_invalidate(_scope(key), _ns(key), TAG) == 256
+        assert await client.hget(ROOT + ":control", "bytes") == b"0"
+
+    asyncio.run(_run(scenario))
+
+
+def test_lookup_reply_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    redis, mod, backend_cls = _modules()
+
+    async def verify() -> None:
+        client = redis.asyncio.Redis(socket_timeout=1)
+        try:
+            backend = backend_cls(client, enable_tags=True)
+            for reply in (None, [0, None], [0, None, b"bad"], [1, b"x", b"a" * 32]):
+                async def answer(*args: Any, **kwargs: Any) -> Any:
+                    return reply
+                with monkeypatch.context() as patch:
+                    patch.setattr(backend._tags, "_call", answer)
+                    with pytest.raises(RuntimeError, match="reply"):
+                        await backend._tag_lookup(_key(backend), TAG)
         finally:
             await client.aclose()
 

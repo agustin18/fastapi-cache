@@ -4,7 +4,7 @@ import logging
 import re
 import uuid
 from dataclasses import dataclass
-from typing import Any, Optional, Sequence, Tuple, cast
+from typing import Any, Optional, Sequence, Tuple, Union, cast
 
 from fastapi_cache.backends._redis_tag_scripts import KEYS, MAGIC, ROOT, SCRIPT
 from fastapi_cache.backends._redis_tag_transport import (
@@ -63,7 +63,7 @@ class _RedisTags:
     async def _call(
         self, op: str, *, token: str = "", key: str = "", ns: str = "",
         scope: str = "", tags: Tuple[str, ...] = (), ttl: _Argument = "",
-        payload: bytes = b"", extra: Sequence[str] = (),
+        payload: bytes = b"", extra: Sequence[_Argument] = (),
     ) -> Any:
         return await self.transport.eval_once(
             SCRIPT, KEYS,
@@ -132,8 +132,11 @@ class _RedisTags:
     async def fence(self, boundary: str) -> None:
         await self._call("fence", scope=fence_scope(boundary))
 
-    async def clear(self, keys: Sequence[str], *, namespace: str = "", fence: bool = False) -> int:
+    async def clear(
+        self, keys: Sequence[Union[str, bytes]], *, namespace: str = "",
+        boundary: Optional[str] = None,
+    ) -> int:
         return self._count(await self._call(
-            "clear", ns=namespace, scope=fence_scope(keys[0]) if fence else "",
-            ttl=int(fence), extra=keys,
+            "clear", ns=namespace, scope=fence_scope(boundary) if boundary is not None else "",
+            ttl=int(boundary is not None), extra=keys,
         ), len(keys))
